@@ -22,11 +22,11 @@ internal static partial class FileSelectSheetComposer
     private const int SpriteColours = ImageColourGroup.HalfColours;
 
     /// <summary>What the file-select sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps) =>
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps) =>
         Sources(Ensure.NotNull(maps).FileSelect, maps);
 
     /// <summary>What the file-select sheet composes from <paramref name="fileSelect"/>, over the menus of <paramref name="maps"/>.</summary>
-    internal static SpriteSheetSources Sources(FileSelectSourcePresentation fileSelect, ImportAreaMapPresentation maps)
+    internal static SpriteSheetSources Sources(FileSelectSourcePresentation fileSelect, DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(fileSelect);
         Ensure.NotNull(maps);

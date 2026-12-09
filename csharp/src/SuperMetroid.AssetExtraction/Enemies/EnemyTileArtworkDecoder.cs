@@ -51,10 +51,10 @@ internal static partial class EnemyTileArtworkDecoder
 
     /// <summary>The enemies', bosses' and areas' artwork in <paramref name="bus"/>.</summary>
     /// <exception cref="InvalidDataException">The cartridge's artwork is not the retail artwork's shape.</exception>
-    internal static ImportEnemyArtwork Decode(ISnesAddressSpace bus)
+    internal static DecodedEnemyArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new ImportEnemyArtwork(
+        return new DecodedEnemyArtwork(
             EnemyTileSourceArtwork.FromInstalledArtwork(EnemySheets(bus)),
             new BossSourceArtwork
             {
@@ -125,14 +125,14 @@ internal static partial class EnemyTileArtworkDecoder
         {
             int headerWord = EnemyDefinitionIds.HeaderPointer(enemy);
             headers.Add(headerWord);
-            (sheets[enemy], palettes[enemy]) = Sheet(bus, headerWord, EnemyTileSetDefinitions.ByteCounts[enemy], EnemyDefinitionIdKeys.Installed.Of(enemy));
+            (sheets[enemy], palettes[enemy]) = Sheet(bus, headerWord, EnemyTileSetDefinitions.ByteCounts[enemy], EnemyDefinitionIdKeys.Written.Of(enemy));
         }
         foreach (UnplacedEnemyArtwork artwork in EnemyTileSourceDefinitions.Unplaced)
         {
             int headerWord = EnemyHeaderWords.UnplacedArtworkHeaders.WordsByIdentity[artwork].Single();
             headers.Add(headerWord);
             (unplacedSheets[artwork], unplacedPalettes[artwork]) = Sheet(bus, headerWord, EnemyTileSetDefinitions.UnplacedByteCounts[artwork],
-                UnplacedEnemyArtworkKeys.Installed.Of(artwork));
+                UnplacedEnemyArtworkKeys.Written.Of(artwork));
         }
         if (sheets.Count + unplacedSheets.Count != EnemyTileArtworkFormat.RetailEntryCount)
             throw new InvalidDataException($"Expected {EnemyTileArtworkFormat.RetailEntryCount} retail enemy sheets; found {sheets.Count + unplacedSheets.Count}.");
@@ -182,7 +182,7 @@ internal static partial class EnemyTileArtworkDecoder
     /// <summary>The gunship's takeoff pages, named by their place in the takeoff, which each transfer holds.</summary>
     private static GunshipLiftoffArtworkCatalog GunshipLiftoff(ISnesAddressSpace bus)
     {
-        var frames = new Dictionary<InstalledArtworkId, RoomCharacterAtlas>();
+        var frames = new Dictionary<ArtworkId, RoomCharacterAtlas>();
         for (int index = 0; index < GunshipLiftoffTransferDefinitions.Frames.Length; index++)
         {
             int pageSource = EnemySourceDefinitions.GunshipLiftoffPageSource(index);

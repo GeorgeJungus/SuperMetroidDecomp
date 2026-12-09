@@ -75,7 +75,7 @@ internal static partial class EndingScreenImage
     /// <summary>The waiting and shooting characters with the post-credits map fragments; a reward page loads its reward's after.</summary>
     private static void ExecuteCreditsCharacterArt(EndingVram ending, EndingTransferArtwork artwork)
     {
-        ImportEndingObjectArtwork objects = artwork.Objects;
+        DecodedEndingObjectArtwork objects = artwork.Objects;
         ReadOnlySpan<byte> waiting = objects.WaitingSamus.Characters.Span;
         ending.WaitingCharacters.Load(waiting[..EndingTransferExtentDefinitions.WaitingCharacterBytes]);
         ending.PostCreditsObjects.Load(objects.ShootingScreen.Characters.Span[..EndingTransferExtentDefinitions.ShootingCharacterBytes]);

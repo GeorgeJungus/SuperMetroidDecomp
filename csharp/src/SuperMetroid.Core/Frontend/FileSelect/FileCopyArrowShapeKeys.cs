@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 internal static partial class FileCopyArrowShapeKeys
 {
     /// <summary>Each FileCopyArrowShape member's installed key.</summary>
-    internal static InstalledKeys<FileCopyArrowShape> Installed { get; } = new(new Dictionary<FileCopyArrowShape, string>
+    internal static WrittenKeys<FileCopyArrowShape> Written { get; } = new(new Dictionary<FileCopyArrowShape, string>
     {
         [FileCopyArrowShape.ShortDown] = "ShortDown",
         [FileCopyArrowShape.ShortUp] = "ShortUp",

@@ -40,7 +40,7 @@ internal static partial class GameOverSheetComposer
     private const int GroupColours = ImageColourGroup.Colours;
 
     /// <summary>What the game-over sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps)
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         GameOverSourcePresentation gameOver = maps.GameOverSource;

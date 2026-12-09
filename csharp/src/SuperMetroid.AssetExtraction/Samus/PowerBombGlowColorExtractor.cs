@@ -18,7 +18,7 @@ public static partial class PowerBombGlowColorExtractor
 
     /// <summary>The glow colours of the pre-explosion flash and of the explosion.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledPowerBombGlowColors Decode(ISnesAddressSpace bus) =>
+    internal static PowerBombGlowColorSet Decode(ISnesAddressSpace bus) =>
         new(Read(Ensure.NotNull(bus), PowerBombGlowSequence.PreExplosion), Read(bus, PowerBombGlowSequence.Explosion));
 
     /// <summary>One sequence's colours: three channel bytes each, each on the fade scale.</summary>

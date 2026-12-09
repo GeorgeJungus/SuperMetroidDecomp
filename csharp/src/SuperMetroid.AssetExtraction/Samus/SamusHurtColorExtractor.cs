@@ -14,7 +14,7 @@ public static partial class SamusHurtColorExtractor
 {
     /// <summary>The palette Samus flashes to when hurt, and the one the intro uses in its place.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusHurtColors Decode(ISnesAddressSpace bus) => new(
+    internal static SamusHurtColors Decode(ISnesAddressSpace bus) => new(
         CartridgeColours.RowAsShown(bus, Address(SamusHurtColorVariant.Hurt), SamusHurtColorFormat.ColorsPerPalette),
         CartridgeColours.RowAsShown(bus, Address(SamusHurtColorVariant.Intro), SamusHurtColorFormat.ColorsPerPalette));
 

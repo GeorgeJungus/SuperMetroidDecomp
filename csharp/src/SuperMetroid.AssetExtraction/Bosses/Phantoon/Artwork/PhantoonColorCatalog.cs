@@ -13,11 +13,11 @@ namespace SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
 public sealed partial class PhantoonColorCatalog
 {
     /// <summary>The installed health palettes, by band.</summary>
-    private readonly Dictionary<PhantoonHealthBand, InstalledColourRows> health;
+    private readonly Dictionary<PhantoonHealthBand, ColourRows> health;
     /// <summary>The installed materialization fade-out target.</summary>
-    private readonly InstalledColourRows fadeOut;
+    private readonly ColourRows fadeOut;
     /// <summary>Each powered part's installed target colours.</summary>
-    private readonly Dictionary<WreckedShipPoweredPart, InstalledColourRows> powerOn;
+    private readonly Dictionary<WreckedShipPoweredPart, ColourRows> powerOn;
 
     /// <summary>Keeps every complete installed colour set.</summary>
     /// <param name="health">Each health band's <see cref="PhantoonColorFormat.HealthBandColorCount"/> colours.</param>
@@ -28,15 +28,15 @@ public sealed partial class PhantoonColorCatalog
     {
         if (health.Count != PhantoonHealthBandDefinitions.HighestFirst.Count)
             throw new InvalidDataException("The health palettes must name exactly Phantoon's health bands.");
-        this.health = PhantoonHealthBandDefinitions.HighestFirst.ToDictionary(band => band, band => new InstalledColourRows(
+        this.health = PhantoonHealthBandDefinitions.HighestFirst.ToDictionary(band => band, band => new ColourRows(
             health.TryGetValue(band, out RgbColor[]? colours) ? colours : throw new InvalidDataException($"The health palettes have no colours for {band}."),
             PhantoonColorFormat.HealthBandColorCount, $"Phantoon {band} health palette"));
-        this.fadeOut = new InstalledColourRows(fadeOut, PhantoonColorFormat.FadeOutCount, "Phantoon fade-out");
+        this.fadeOut = new ColourRows(fadeOut, PhantoonColorFormat.FadeOutCount, "Phantoon fade-out");
         if (powerOn.Count != PhantoonColorFormat.PoweredParts.Count)
             throw new InvalidDataException("The power-on targets must name exactly the parts the power-on fades.");
-        this.powerOn = new Dictionary<WreckedShipPoweredPart, InstalledColourRows>();
+        this.powerOn = new Dictionary<WreckedShipPoweredPart, ColourRows>();
         foreach (WreckedShipPoweredPart part in PhantoonColorFormat.PoweredParts)
-            this.powerOn.Add(part, new InstalledColourRows(powerOn.TryGetValue(part, out RgbColor[]? colours)
+            this.powerOn.Add(part, new ColourRows(powerOn.TryGetValue(part, out RgbColor[]? colours)
                     ? colours
                     : throw new InvalidDataException($"The power-on targets have no colours for {part}."),
                 PhantoonColorFormat.PoweredPartColourCount, $"Phantoon power-on {part}"));
@@ -54,7 +54,7 @@ public sealed partial class PhantoonColorCatalog
     /// power-on fades.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The power-on does not fade <paramref name="part"/>, or the colour is outside its group.</exception>
-    public RgbColor ResolvePowerOn(WreckedShipPoweredPart part, int color) => powerOn.TryGetValue(part, out InstalledColourRows? colours)
+    public RgbColor ResolvePowerOn(WreckedShipPoweredPart part, int color) => powerOn.TryGetValue(part, out ColourRows? colours)
         ? colours.Colour(color)
         : throw new ArgumentOutOfRangeException(nameof(part), part, "The Wrecked Ship's power-on does not fade this part.");
 }

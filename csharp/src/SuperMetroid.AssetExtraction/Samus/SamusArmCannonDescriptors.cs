@@ -39,14 +39,14 @@ public sealed partial class SamusArmCannonDescriptors
     {
         this.poseDescriptors = poseDescriptors.ToDictionary();
         this.drawingData = [.. drawingData];
-        Gameplay = new InstalledSamusArmCannonArtwork(WindowPlacements());
+        Gameplay = new SamusArmCannonArtwork(WindowPlacements());
     }
 
     /// <summary>
     /// Each pose's placement as its descriptor reads it: the displacement of every animation frame the drawing window holds,
     /// continuing through the descriptors stored after the pose's own as the game's per-frame read does.
     /// </summary>
-    public InstalledSamusArmCannonArtwork Gameplay { get; }
+    public SamusArmCannonArtwork Gameplay { get; }
 
     /// <summary>Validates and holds <paramref name="poseDescriptors"/> over <paramref name="drawingData"/>.</summary>
     /// <exception cref="InvalidDataException">
@@ -81,7 +81,7 @@ public sealed partial class SamusArmCannonDescriptors
         return new SamusArmCannonLayout(SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose, pose =>
         {
             SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
-            return Decode(poseDescriptors[pose], animation, Enumerable.Range(0, InstalledSamusBody.AnimationFrames)
+            return Decode(poseDescriptors[pose], animation, Enumerable.Range(0, SamusBodyBinding.AnimationFrames)
                 .Where(frame => shown.TryPictureFrame(pose, SamusAnimationLayout.FrameAt(animation, frame), out _)));
         }));
     }

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 internal static partial class CeresRearViewActorRoleKeys
 {
     /// <summary>Each CeresRearViewActorRole member's installed key.</summary>
-    internal static InstalledKeys<CeresRearViewActorRole> Installed { get; } = new(new Dictionary<CeresRearViewActorRole, string>
+    internal static WrittenKeys<CeresRearViewActorRole> Written { get; } = new(new Dictionary<CeresRearViewActorRole, string>
     {
         [CeresRearViewActorRole.LargeAsteroids] = "LargeAsteroids",
         [CeresRearViewActorRole.StationUnderAttack] = "StationUnderAttack",

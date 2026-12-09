@@ -27,7 +27,7 @@ internal static partial class IntroNarrationPictureSheetComposer
     private const int CharacterBytes = IntroFontAtlasFormat.ByteCount / IntroFontAtlasFormat.TileCount;
 
     /// <summary>Composes the sheet from the installed intro artwork and narration font.</summary>
-    internal static ComposedSpriteSheet Compose(ImportIntroCinematicArtwork intro, IntroFontCharacters font)
+    internal static ComposedSpriteSheet Compose(DecodedIntroCinematicArtwork intro, IntroFontCharacters font)
     {
         Ensure.NotNull(intro);
         byte[] whole = new byte[IntroTileSetDefinitions.FontFirstTile * CharacterBytes + IntroFontAtlasFormat.ByteCount];

@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -55,7 +55,7 @@ internal sealed partial class EngineSheets
     private EnemySheetManifestDocument EnemyListing => _cartridge.EnemySheets.Manifest;
 
     /// <summary>The name of the sheets' family that holds the enemies and what they spawn.</summary>
-    private const string EnemyFamily = GameInstallationLayout.EnemySheetDirectoryName;
+    private const string EnemyFamily = AssetFamilyNames.EnemySheetDirectoryName;
 
     /// <summary>The one of <paramref name="counted"/> met most often; of those met equally often, the first by name.</summary>
     private static string? MostCommon(IEnumerable<string> counted) => counted
@@ -214,7 +214,7 @@ internal sealed partial class EngineSheets
         string sheet = SheetHolding(spawner, frame);
         if (sheet.Length == 0)
             throw new InvalidDataException($"The picture {frame} of what {spawner} spawns shows nothing.");
-        InstalledSheetFrameDocument placed = _composed[(EnemyFamily, sheet)].Frames[frame];
+        ConvertedSheetFrameDocument placed = _composed[(EnemyFamily, sheet)].Frames[frame];
         RgbaPixel[] pixels = FramePixels(EnemyFamily, sheet, frame, placed.Size.X, placed.Size.Y)
             ?? throw new InvalidDataException($"The picture {frame} of what {spawner} spawns shows nothing.");
         return (pixels, placed.Size.X, placed.Size.Y);
@@ -225,15 +225,15 @@ internal sealed partial class EngineSheets
         EngineAssetTree tree, string family, string folder, IReadOnlyList<(string Name, string Sheet)> frames, IReadOnlyList<string>? shades = null,
         Func<string, string>? fileName = null, bool regionMaps = false)
     {
-        InstalledSheetFrameDocument FrameOf((string Name, string Sheet) frame) =>
-            _composed[(family, frame.Sheet)].Frames.TryGetValue(frame.Name, out InstalledSheetFrameDocument? found)
+        ConvertedSheetFrameDocument FrameOf((string Name, string Sheet) frame) =>
+            _composed[(family, frame.Sheet)].Frames.TryGetValue(frame.Name, out ConvertedSheetFrameDocument? found)
                 ? found
                 : throw new InvalidDataException($"The sheet {frame.Sheet} has no frame {frame.Name}.");
 
         int left = 0, top = 0, right = 1, bottom = 1;
         foreach ((string Name, string Sheet) frame in frames.Where(frame => frame.Sheet.Length > 0))
         {
-            InstalledSheetFrameDocument placed = FrameOf(frame);
+            ConvertedSheetFrameDocument placed = FrameOf(frame);
             left = Math.Min(left, -placed.Origin.X);
             top = Math.Min(top, -placed.Origin.Y);
             right = Math.Max(right, placed.Size.X - placed.Origin.X);
@@ -251,7 +251,7 @@ internal sealed partial class EngineSheets
                 continue;
             }
 
-            InstalledSheetDocument document = _composed[(family, frame.Sheet)];
+            ConvertedSheetDocument document = _composed[(family, frame.Sheet)];
             SpriteImagePixels image = ImageOf(family, frame.Sheet);
             Array.Clear(canvas);
             int across = -placed.Origin.X - left, down = -placed.Origin.Y - top;
@@ -307,7 +307,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet has no such shade.</exception>
     internal EngineSheetPictures CutShade(EngineAssetTree tree, string family, string folder, string sheet, string shade)
     {
-        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        ConvertedSheetDocument document = _composed.TryGetValue((family, sheet), out ConvertedSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
         return CutFrames(tree, family, folder, [.. document.Frames.Keys.Select(name => (name, sheet))], [shade]);
@@ -318,7 +318,7 @@ internal sealed partial class EngineSheets
     /// Several shades named with a plus sign between them are laid one over another as the old game laid them: each
     /// says what some of the sheet's own colours show as, and a later one's word stands over an earlier one's.
     /// </summary>
-    private static Dictionary<(int Colour, int Region), RgbaPixel> ShadeOf(string sheet, InstalledSheetDocument document, string shade)
+    private static Dictionary<(int Colour, int Region), RgbaPixel> ShadeOf(string sheet, ConvertedSheetDocument document, string shade)
     {
         static int Colour(string text) => text.Length == 7 && text[0] == '#'
             ? Convert.ToInt32(text[1..], 16)
@@ -326,9 +326,9 @@ internal sealed partial class EngineSheets
         var shown = new Dictionary<(int Colour, int Region), RgbaPixel>();
         foreach (string laid in shade.Split('+'))
         {
-            if (document.Shades is null || !document.Shades.TryGetValue(laid, out InstalledSheetShadeDocument? listed) || listed?.Substitutions is not { } substitutions)
+            if (document.Shades is null || !document.Shades.TryGetValue(laid, out ConvertedSheetShadeDocument? listed) || listed?.Substitutions is not { } substitutions)
                 throw new InvalidDataException($"The sheet {sheet} has no shade {laid}.");
-            foreach (InstalledColourSubstitutionDocument substitution in substitutions)
+            foreach (ColourSubstitutionDocument substitution in substitutions)
             {
                 int to = Colour(substitution.Shows);
                 shown[(Colour(substitution.Colour), substitution.Region)] = new RgbaPixel((byte)(to >> 16), (byte)(to >> 8), (byte)to);
@@ -376,17 +376,17 @@ internal sealed partial class EngineSheets
     /// <summary>Lays out the frames of the sheets under <paramref name="folder"/>, writing each picture to <paramref name="tree"/> when one is given.</summary>
     private EngineSheetPictures LaidOut(EngineAssetTree? tree, string family, string folder, ReadOnlySpan<string> sheets)
     {
-        var documents = new List<(string Sheet, InstalledSheetDocument Document)>();
+        var documents = new List<(string Sheet, ConvertedSheetDocument Document)>();
         foreach (string sheet in sheets)
         {
-            documents.Add((sheet, _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+            documents.Add((sheet, _composed.TryGetValue((family, sheet), out ConvertedSheetDocument? found)
                 ? found
                 : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.")));
         }
 
         // The canvas reaches as far each way from the thing's place as any frame does.
         int left = 0, top = 0, right = 1, bottom = 1;
-        foreach (InstalledSheetFrameDocument frame in documents.SelectMany(sheet => sheet.Document.Frames.Values))
+        foreach (ConvertedSheetFrameDocument frame in documents.SelectMany(sheet => sheet.Document.Frames.Values))
         {
             left = Math.Min(left, -frame.Origin.X);
             top = Math.Min(top, -frame.Origin.Y);
@@ -397,11 +397,11 @@ internal sealed partial class EngineSheets
         int width = right - left, height = bottom - top;
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         var canvas = new RgbaPixel[width * height];
-        foreach ((string sheet, InstalledSheetDocument document) in documents)
+        foreach ((string sheet, ConvertedSheetDocument document) in documents)
         {
             // The sheet's pixels are needed only to write its pictures.
             SpriteImagePixels? image = tree is null ? null : _composed.Image(family, sheet);
-            foreach ((string name, InstalledSheetFrameDocument frame) in document.Frames)
+            foreach ((string name, ConvertedSheetFrameDocument frame) in document.Frames)
             {
                 if (paths.ContainsKey(name))
                     continue;
@@ -465,10 +465,10 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The family has no such sheet, or the frame is of another size.</exception>
     internal RgbaPixel[]? FramePixels(string family, string sheet, string frame, int width, int height)
     {
-        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        ConvertedSheetDocument document = _composed.TryGetValue((family, sheet), out ConvertedSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
+        if (!document.Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             return null;
         if (placed.Size.X != width || placed.Size.Y != height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} is {placed.Size.X} by {placed.Size.Y}, not {width} by {height}.");

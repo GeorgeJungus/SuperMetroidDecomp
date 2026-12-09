@@ -13,7 +13,7 @@ public static partial class MagdollitePaletteCycleExtractor
     /// <summary>The colours each of the cycle's four frames writes over the Magdollite's animated colours.</summary>
     /// <param name="bus">The cartridge.</param>
     /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
-    internal static MagdollitePaletteCycle Decode(ISnesAddressSpace bus) => new(new InstalledColourRows(
+    internal static MagdollitePaletteCycle Decode(ISnesAddressSpace bus) => new(new ColourRows(
         [.. Enumerable.Range(0, MagdolliteGlowAnimations.Cycle.Count).Select(frame => CartridgeColours.Row(bus,
             EnemySpeciesSourceDefinitions.Magdollite.CycleColors + (frame * EnemySpeciesSourceDefinitions.Magdollite.RowColors +
                 MagdollitePaletteCycle.FirstAnimatedColor) * EnemySpeciesSourceDefinitions.ColorWordBytes,

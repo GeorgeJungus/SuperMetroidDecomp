@@ -60,7 +60,7 @@ internal static partial class ProjectileSheetComposer
     /// The compositions <paramref name="beams"/>'s projectiles show, in storage order: those of every record the
     /// combination's programs reach, as <paramref name="bindings"/> bind them; an unpictured record draws none.
     /// </summary>
-    internal static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, InstalledProjectileFrameBindings bindings)
+    internal static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, ProjectileFrameBindings bindings)
     {
         Ensure.NotNull(bindings);
         HashSet<ProjectileSpriteId> shown = [.. EquippedBeamProjectilePrograms.Records(beams).Select(bindings.Resolve).OfType<ProjectileSpriteId>()];
@@ -73,7 +73,7 @@ internal static partial class ProjectileSheetComposer
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs, SpriteSheetId sheet)
     {
         Ensure.NotNull(inputs);
-        ImportProjectileArtwork artwork = inputs.Projectiles;
+        DecodedProjectileArtwork artwork = inputs.Projectiles;
         ProjectileSheetContext context = Contexts[sheet];
         SamusBeamCombination beams = context.Beams;
         RgbColor[] colours = context.Colours(inputs);

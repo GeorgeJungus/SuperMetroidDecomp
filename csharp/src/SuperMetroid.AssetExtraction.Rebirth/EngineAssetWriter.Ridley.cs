@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Areas.Ceres;
@@ -55,8 +55,8 @@ public sealed partial class EngineAssetWriter
     /// </exception>
     private JsonObject RidleyLook(EngineEnemy ridley, bool onCeres, params string[] laid)
     {
-        const string family = GameInstallationLayout.EnemySheetDirectoryName;
-        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(onCeres ? EnemyDefinitionId.RidleyCeres : EnemyDefinitionId.Ridley));
+        const string family = AssetFamilyNames.EnemySheetDirectoryName;
+        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(onCeres ? EnemyDefinitionId.RidleyCeres : EnemyDefinitionId.Ridley));
         var places = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [ridley.Folder] = [sheet] };
         string arrival = (onCeres ? RidleyShades.CeresStart : RidleyShades.NorfairStart).Key;
         string over = string.Join('+', laid.Prepend((onCeres ? RidleyShades.CeresHidden : RidleyShades.NorfairHidden).Key));
@@ -385,7 +385,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Gives Ridley's fight in Norfair what only it has: its health's bands and colours, its death and its pieces.</summary>
     private void WriteNorfairRidley(EngineEnemy ridley)
     {
-        const string family = GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = AssetFamilyNames.EnemySheetDirectoryName;
 
         JsonObject Band(NorfairRidleyHealthBand band, int? below)
         {
@@ -416,7 +416,7 @@ public sealed partial class EngineAssetWriter
         // The pieces it breaks into. Each is one picture, in the colours of a Ridley whose health is gone.
         string breakupFolder = ridley.Folder + "/breakup";
         EngineSheetPictures pieces = _sheets.CutShades(_tree, family, breakupFolder,
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.RidleyBreakupPiece)), RidleyShades.Health(RidleyHealthShadeDefinitions.LeastHurtFirst[^1]).Key);
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.RidleyBreakupPiece)), RidleyShades.Health(RidleyHealthShadeDefinitions.LeastHurtFirst[^1]).Key);
         string Piece(string name, EnemyFrameId frame)
         {
             string file = $"{breakupFolder}/{name}.json";
@@ -528,7 +528,7 @@ public sealed partial class EngineAssetWriter
     {
         // The capsule. The old game draws it in the hurt flash's look on every update, never in the shades its colour
         // cues lay over Ridley's own, so it shows one set of pictures in one set of colours.
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.RidleyCeres);
+        string spawner = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.RidleyCeres);
         string[] frames = [.. Enum.GetValues<CeresBabyPose>().Select(pose => EnemySheetDefinitions.EncounterFrameName(CeresBabyFrameDefinitions.ShownFrames.Of(pose)))];
         EngineSheetPictures capsule = _sheets.CutSpawnedShade(_tree, $"{ridley.Folder}_baby", spawner, frames, EnemyShades.HurtFlash.Key);
 

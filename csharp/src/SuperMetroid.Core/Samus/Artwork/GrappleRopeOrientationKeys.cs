@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class GrappleRopeOrientationKeys
 {
     /// <summary>Each GrappleRopeOrientation member's installed key.</summary>
-    internal static InstalledKeys<GrappleRopeOrientation> Installed { get; } = new(new Dictionary<GrappleRopeOrientation, string>
+    internal static WrittenKeys<GrappleRopeOrientation> Written { get; } = new(new Dictionary<GrappleRopeOrientation, string>
     {
         [GrappleRopeOrientation.Horizontal] = "Horizontal",
         [GrappleRopeOrientation.Diagonal] = "Diagonal",

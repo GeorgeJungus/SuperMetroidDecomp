@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 internal static partial class InWorldCollectibleKindKeys
 {
     /// <summary>Each InWorldCollectibleKind member's installed key.</summary>
-    internal static InstalledKeys<InWorldCollectibleKind> Installed { get; } = new(new Dictionary<InWorldCollectibleKind, string>
+    internal static WrittenKeys<InWorldCollectibleKind> Written { get; } = new(new Dictionary<InWorldCollectibleKind, string>
     {
         [InWorldCollectibleKind.EnergyTank] = "EnergyTank",
         [InWorldCollectibleKind.MissileTank] = "MissileTank",

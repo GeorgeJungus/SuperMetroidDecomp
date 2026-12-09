@@ -211,7 +211,7 @@ internal static partial class HudImageSheet
     /// (#1513). A tile naming a character beyond the HUD's shows nothing, as pause shows nothing there.
     /// </summary>
     /// <exception cref="InvalidDataException">Two map characters that picture one minimap cell paint different pixels.</exception>
-    internal static ComposedSpriteSheet ComposePause(ImportAreaMapPresentation maps)
+    internal static ComposedSpriteSheet ComposePause(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         ReadOnlyMemory<byte> characters = maps.Characters.Hud.Bytes[..HudTileAtlasFormat.CharacterByteCount];

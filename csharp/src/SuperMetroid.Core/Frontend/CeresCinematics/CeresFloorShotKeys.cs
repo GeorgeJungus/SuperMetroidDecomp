@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 internal static partial class CeresFloorShotKeys
 {
     /// <summary>Each CeresFloorShot member's installed key.</summary>
-    internal static InstalledKeys<CeresFloorShot> Installed { get; } = new(new Dictionary<CeresFloorShot, string>
+    internal static WrittenKeys<CeresFloorShot> Written { get; } = new(new Dictionary<CeresFloorShot, string>
     {
         [CeresFloorShot.FlightFront] = "FlightFront",
         [CeresFloorShot.FlightRear] = "FlightRear",

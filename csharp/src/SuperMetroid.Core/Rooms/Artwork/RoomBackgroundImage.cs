@@ -18,7 +18,7 @@ public sealed partial class RoomBackgroundImage
 
     /// <summary>The installed name of the sky <paramref name="sky"/>'s rows in a room of <paramref name="tileset"/>.</summary>
     public static string SkyNameOf(ScrollingSky sky, TilesetDefinition tileset) =>
-        $"Sky{ScrollingSkyKeys.Installed.Of(sky)}.{RoomBlockSheet.NameOf(tileset)}";
+        $"Sky{ScrollingSkyKeys.Written.Of(sky)}.{RoomBlockSheet.NameOf(tileset)}";
 
     /// <summary>
     /// The installed name of <paramref name="background"/>'s picture <paramref name="picture"/> in a room of

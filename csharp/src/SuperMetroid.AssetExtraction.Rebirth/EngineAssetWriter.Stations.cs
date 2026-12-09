@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -20,7 +20,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes every station's timelines.</summary>
     private void WriteStations()
     {
-        const string directory = GameInstallationLayout.RoomObjectStationVisualDirectoryName, folder = "objects/station";
+        const string directory = AssetFamilyNames.RoomObjectStationVisualDirectoryName, folder = "objects/station";
         const int block = EngineRoomObjects.Block;
         static string Frame(StationDraw draw) => EngineSheets.FileName(draw.ToString()).Replace('_', '-');
         static JsonObject At(int x, int y) => new() { ["x"] = x, ["y"] = y };

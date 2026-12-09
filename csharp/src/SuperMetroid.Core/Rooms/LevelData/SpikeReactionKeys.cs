@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class SpikeReactionKeys
 {
     /// <summary>Each SpikeReaction member's installed key.</summary>
-    internal static InstalledKeys<SpikeReaction> Installed { get; } = new(new Dictionary<SpikeReaction, string>
+    internal static WrittenKeys<SpikeReaction> Written { get; } = new(new Dictionary<SpikeReaction, string>
     {
         [SpikeReaction.HeavySpike] = "HeavySpike",
         [SpikeReaction.LightSpike] = "LightSpike",

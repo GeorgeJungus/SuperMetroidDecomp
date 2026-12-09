@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <summary>
 /// Which half of the cartridge's colour table a sheet the import composes names its colours from (#1392): the import's
 /// knowledge while it composes. The installed image is only its colours instead (#1633); see
-/// <see cref="InstalledSheetConversion"/>.
+/// <see cref="SheetConversion"/>.
 /// </summary>
 public enum SpriteImageColours
 {

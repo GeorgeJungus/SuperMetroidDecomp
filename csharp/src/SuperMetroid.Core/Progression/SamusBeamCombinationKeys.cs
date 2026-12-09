@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Progression;
 internal static partial class SamusBeamCombinationKeys
 {
     /// <summary>Each SamusBeamCombination member's installed key.</summary>
-    internal static InstalledKeys<SamusBeamCombination> Installed { get; } = new(new Dictionary<SamusBeamCombination, string>
+    internal static WrittenKeys<SamusBeamCombination> Written { get; } = new(new Dictionary<SamusBeamCombination, string>
     {
         [SamusBeamCombination.Power] = "Power",
         [SamusBeamCombination.Wave] = "Wave",

@@ -21,15 +21,15 @@ public static partial class RoomObjectShotBlockFrames
         RoomObjectFrameExtractor.DrawFamily("Shot-block", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The published artwork identity of a shot-block draw: its shape and breakup stage, or its restoration (#1994).</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a shot-block draw.</exception>
     internal static string VisualId(RoomObjectDraw draw) => draw switch
     {
-        RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> { Frame: var breakup } => $"{BlockArrangementKeys.Installed.Of(breakup.Layout)}-{BlockBreakupStageKeys.Installed.Of(breakup.Stage)}",
-        RoomObjectFrameDraw<ShotBlockObjectDraws.RestorationDraw> { Frame: var restoration } => $"{BlockArrangementKeys.Installed.Of(restoration.Layout)}-restore",
+        RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> { Frame: var breakup } => $"{BlockArrangementKeys.Written.Of(breakup.Layout)}-{BlockBreakupStageKeys.Written.Of(breakup.Stage)}",
+        RoomObjectFrameDraw<ShotBlockObjectDraws.RestorationDraw> { Frame: var restoration } => $"{BlockArrangementKeys.Written.Of(restoration.Layout)}-restore",
         _ => throw new InvalidDataException($"{draw} is not a shot-block draw."),
     };
 

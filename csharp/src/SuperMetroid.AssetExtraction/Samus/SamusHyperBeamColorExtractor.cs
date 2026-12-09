@@ -12,7 +12,7 @@ public static partial class SamusHyperBeamColorExtractor
 {
     /// <summary>The Hyper Beam's ten full-body palettes, in the cartridge's order.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusHyperBeamColors Decode(ISnesAddressSpace bus) => new(
+    internal static SamusHyperBeamColors Decode(ISnesAddressSpace bus) => new(
         [.. Enumerable.Range(0, SamusHyperBeamColorFormat.FrameCount).Select(frame =>
             CartridgeColours.RowAsShown(bus, Address(frame), SamusHyperBeamColorFormat.ColorsPerFrame))]);
 

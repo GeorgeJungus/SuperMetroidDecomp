@@ -35,7 +35,7 @@ public static partial class RoomObjectEyeDoorFrames
         RoomObjectFrameExtractor.DrawFamily("Eye-door", Editable, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(WithMirroredOpeningClear(RoomObjectFrameExtractor.Images(pictures, Family)));
 
     /// <summary>The installed frames' pictures and, under the mirrored opening clear, the shared clear's picture mirrored left to right.</summary>

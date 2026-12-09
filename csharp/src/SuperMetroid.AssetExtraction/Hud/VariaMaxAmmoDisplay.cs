@@ -82,12 +82,12 @@ internal static partial class VariaMaxAmmoDisplay
 internal sealed partial record HudMaxAmmoDigitImage(int Numeral, HudIconShade Shade) : HudImage
 {
     /// <inheritdoc/>
-    public override string FrameName => $"Hud.MaxAmmo.Digit{Numeral}.{HudIconShadeKeys.Installed.Of(Shade)}";
+    public override string FrameName => $"Hud.MaxAmmo.Digit{Numeral}.{HudIconShadeKeys.Written.Of(Shade)}";
 }
 
 /// <summary>An ammunition's one-row icon of VARIA's max ammo display, in the colours of a cell selected or not (#3031).</summary>
 internal sealed partial record HudMaxAmmoIconImage(HudIcon Item, HudIconShade Shade) : HudImage
 {
     /// <inheritdoc/>
-    public override string FrameName => $"Hud.MaxAmmo.{HudIconKeys.Installed.Of(Item)}.{HudIconShadeKeys.Installed.Of(Shade)}";
+    public override string FrameName => $"Hud.MaxAmmo.{HudIconKeys.Written.Of(Item)}.{HudIconShadeKeys.Written.Of(Shade)}";
 }

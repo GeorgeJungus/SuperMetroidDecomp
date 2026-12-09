@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 internal static partial class SamusSoundStopKeys
 {
     /// <summary>Each SamusSoundStop member's installed key.</summary>
-    internal static InstalledKeys<SamusSoundStop> Installed { get; } = new(new Dictionary<SamusSoundStop, string>
+    internal static WrittenKeys<SamusSoundStop> Written { get; } = new(new Dictionary<SamusSoundStop, string>
     {
         [SamusSoundStop.Any] = "Any",
         [SamusSoundStop.Xray] = "Xray",

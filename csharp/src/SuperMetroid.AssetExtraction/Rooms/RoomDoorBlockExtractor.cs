@@ -28,7 +28,7 @@ internal static partial class RoomDoorBlockExtractor
 
     /// <summary>
     /// Every retail room's use of each level its states use, the complete domain of door blocks, each of which the catalog
-    /// requires (<see cref="InstalledRoomLevelStreams"/>).
+    /// requires (<see cref="RoomLevelStreams"/>).
     /// </summary>
     internal static IEnumerable<RoomLevelUse> RetailUses => RetailRooms.All.SelectMany(room =>
         RoomStateLists.GetStates(room).Select(state => state.Level).Distinct().Select(level => new RoomLevelUse(room, level)));

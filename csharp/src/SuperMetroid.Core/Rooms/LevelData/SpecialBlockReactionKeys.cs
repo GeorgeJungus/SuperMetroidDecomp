@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class SpecialBlockReactionKeys
 {
     /// <summary>Each SpecialBlockReaction member's installed key.</summary>
-    internal static InstalledKeys<SpecialBlockReaction> Installed { get; } = new(new Dictionary<SpecialBlockReaction, string>
+    internal static WrittenKeys<SpecialBlockReaction> Written { get; } = new(new Dictionary<SpecialBlockReaction, string>
     {
         [SpecialBlockReaction.RespawningCrumble1x1] = "RespawningCrumble1x1",
         [SpecialBlockReaction.RespawningCrumble2x1] = "RespawningCrumble2x1",

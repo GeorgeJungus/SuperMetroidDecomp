@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Title;
 internal static partial class TitleBabyPoseKeys
 {
     /// <summary>Each TitleBabyPose member's installed key.</summary>
-    internal static InstalledKeys<TitleBabyPose> Installed { get; } = new(new Dictionary<TitleBabyPose, string>
+    internal static WrittenKeys<TitleBabyPose> Written { get; } = new(new Dictionary<TitleBabyPose, string>
     {
         [TitleBabyPose.Closed] = "Closed",
         [TitleBabyPose.Middle] = "Middle",

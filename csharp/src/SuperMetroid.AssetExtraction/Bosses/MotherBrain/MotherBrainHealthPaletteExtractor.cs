@@ -24,7 +24,7 @@ internal static partial class MotherBrainHealthPaletteExtractor
         return new(Rows(MotherBrainSourceDefinitions.Palettes.HealthBodyPointerTable, "body"),
             Rows(MotherBrainSourceDefinitions.Palettes.HealthRearLegPointerTable, "rear legs"));
 
-        InstalledKeyedColourRows<MotherBrainHealthBand> Rows(int table, string name) => new(
+        KeyedColourRows<MotherBrainHealthBand> Rows(int table, string name) => new(
             CartridgeColours.TableRows(MotherBrainSourceDefinitions.Palettes.HealthTableOrder, bands, state => CartridgeColours.RowAsShown(bus,
                 MotherBrainSourceDefinitions.Palettes.PaletteBank | bus.ReadCartridgeWord(table + state * sizeof(ushort)),
                 MotherBrainRainbowPaletteGeometry.ColorCount)),

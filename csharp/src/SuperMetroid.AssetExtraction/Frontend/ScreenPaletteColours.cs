@@ -27,6 +27,6 @@ internal static partial class ScreenPaletteColours
 
     /// <summary>The Ceres flight's colours, which only the import's read of the opening <paramref name="intro"/> holds (#1544).</summary>
     /// <exception cref="InvalidDataException">The opening was not read for the import.</exception>
-    internal static ReadOnlySpan<RgbColor> FlightColours(ImportIntroCinematicArtwork intro) =>
+    internal static ReadOnlySpan<RgbColor> FlightColours(DecodedIntroCinematicArtwork intro) =>
         intro.FlightPalette.Colours.AsSpan();
 }

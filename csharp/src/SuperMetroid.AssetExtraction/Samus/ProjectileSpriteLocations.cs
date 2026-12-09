@@ -208,7 +208,7 @@ internal static partial class ProjectileSpriteLocations
     private static ushort PlasmaWavePointer(PlasmaWaveShape shape, int phase)
     {
         // Core part counts describe the native chosen footprints. Their full
-        // independent OAM design remains required under InstalledProjectileSprites.frames.
+        // independent OAM design remains required under ProjectileSprites.frames.
         (int start, int coreParts) = shape switch
         {
             PlasmaWaveShape.HorizontalShort => new PlasmaWaveParts(PlasmaWaveHorizontalShort, 4),

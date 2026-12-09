@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class SporeSpawnCeilingDrawKeys
 {
     /// <summary>Each SporeSpawnCeilingDraw member's installed key.</summary>
-    internal static InstalledKeys<SporeSpawnCeilingDraw> Installed { get; } = new(new Dictionary<SporeSpawnCeilingDraw, string>
+    internal static WrittenKeys<SporeSpawnCeilingDraw> Written { get; } = new(new Dictionary<SporeSpawnCeilingDraw, string>
     {
         [SporeSpawnCeilingDraw.Clear] = "clear-ceiling",
         [SporeSpawnCeilingDraw.CeilingCracked] = "ceiling-cracked",

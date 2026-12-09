@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class SpecialAirReactionKeys
 {
     /// <summary>Each SpecialAirReaction member's installed key.</summary>
-    internal static InstalledKeys<SpecialAirReaction> Installed { get; } = new(new Dictionary<SpecialAirReaction, string>
+    internal static WrittenKeys<SpecialAirReaction> Written { get; } = new(new Dictionary<SpecialAirReaction, string>
     {
         [SpecialAirReaction.PassesThrough] = "PassesThrough",
         [SpecialAirReaction.RightwardConveyorOnFoot] = "RightwardConveyorOnFoot",

@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class StationDrawKeys
 {
     /// <summary>Each StationDraw member's installed key.</summary>
-    internal static InstalledKeys<StationDraw> Installed { get; } = new(new Dictionary<StationDraw, string>
+    internal static WrittenKeys<StationDraw> Written { get; } = new(new Dictionary<StationDraw, string>
     {
         [StationDraw.MapDim] = "map-dim",
         [StationDraw.MapLit] = "map-lit",

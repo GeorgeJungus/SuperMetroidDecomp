@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 /// and its OBJ characters as SNES 4-bpp planar bytes, its Mode 7 floor maps (#1693) and its compositions, whose parts are
 /// the original's packed sprite placements (#1638), from the opening's import data, which the flight sheets compose from,
 /// beside the installed documents. Its colours are a palette document only the import reads
-/// (<see cref="ImportIntroCinematicArtwork.FlightPalette"/>); the game keeps their backdrop, which the opening's backdrop
+/// (<see cref="DecodedIntroCinematicArtwork.FlightPalette"/>); the game keeps their backdrop, which the opening's backdrop
 /// document names (#1544).
 /// </summary>
 public sealed partial class CeresFlightCharacters : CeresFlightSourceArtwork

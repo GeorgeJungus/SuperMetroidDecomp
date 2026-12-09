@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class TourianAccessDrawKeys
 {
     /// <summary>Each TourianAccessDraw member's installed key.</summary>
-    internal static InstalledKeys<TourianAccessDraw> Installed { get; } = new(new Dictionary<TourianAccessDraw, string>
+    internal static WrittenKeys<TourianAccessDraw> Written { get; } = new(new Dictionary<TourianAccessDraw, string>
     {
         [TourianAccessDraw.EmptyRow] = "crumble-empty-row",
         [TourianAccessDraw.Clear] = "clear-six-rows",

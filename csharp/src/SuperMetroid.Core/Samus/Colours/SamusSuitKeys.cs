@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Colours;
 internal static partial class SamusSuitKeys
 {
     /// <summary>Each SamusSuit member's installed key.</summary>
-    internal static InstalledKeys<SamusSuit> Installed { get; } = new(new Dictionary<SamusSuit, string>
+    internal static WrittenKeys<SamusSuit> Written { get; } = new(new Dictionary<SamusSuit, string>
     {
         [SamusSuit.Power] = "Power",
         [SamusSuit.Varia] = "Varia",

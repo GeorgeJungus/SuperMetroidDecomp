@@ -152,21 +152,21 @@ internal sealed partial class EngineAudio
     /// old game plays it, never mixed into one run through every channel's loop at once, which lasts minutes. The
     /// installation names a clip by what is in it, so equal layers are equal sounds.
     /// </summary>
-    private static SoundLayer[] LayersOf(SoundEffectId sound, InstalledSoundEffectShape shape) => shape switch
+    private static SoundLayer[] LayersOf(SoundEffectId sound, SoundEffectShape shape) => shape switch
     {
-        InstalledOneShotSoundEffect { Clip: { } clip } => [new SoundLayer(clip, null)],
-        InstalledOneShotSoundEffect => [new SoundLayer(null, null)],
-        InstalledLoopingSoundEffect looping => [.. looping.Layers.Select(layer => new SoundLayer(layer.Clip, layer.LoopStart))],
+        OneShotSoundEffect { Clip: { } clip } => [new SoundLayer(clip, null)],
+        OneShotSoundEffect => [new SoundLayer(null, null)],
+        LoopingSoundEffect looping => [.. looping.Layers.Select(layer => new SoundLayer(layer.Clip, layer.LoopStart))],
         _ => throw new InvalidDataException($"The sound {sound} is of a shape this does not know."),
     };
 
     /// <summary>Begins encoding every layer of every version of <paramref name="effect"/> that is written (<see cref="Write(AudioClipManifest, EngineSoundEncodings, IReadOnlyList{SongParts})"/>).</summary>
-    private static void BeginLayers(EngineSoundEncodings encodings, InstalledSoundEffectClip effect)
+    private static void BeginLayers(EngineSoundEncodings encodings, SoundEffectClip effect)
     {
         // A request that only stops sounds has its own file of nothing.
         if (EngineNames.Sound(effect.Sound) is null)
             return;
-        foreach (InstalledSoundEffectShape shape in effect.ByDataSet.Select(set => set.Shape).Prepend(effect.Shape))
+        foreach (SoundEffectShape shape in effect.ByDataSet.Select(set => set.Shape).Prepend(effect.Shape))
         {
             foreach (SoundLayer layer in LayersOf(effect.Sound, shape))
             {
@@ -211,7 +211,7 @@ internal sealed partial class EngineAudio
         // each such set, in a folder named for the set. The game is told which sounds have a file for which sets.
         var written = new HashSet<string>(StringComparer.Ordinal);
         var versions = new JsonObject();
-        foreach (InstalledSoundEffectClip entry in manifest.SoundEffects)
+        foreach (SoundEffectClip entry in manifest.SoundEffects)
         {
             // A request that only stops sounds has its own file of nothing, below.
             if (EngineNames.Sound(entry.Sound) is not { } name)
@@ -223,7 +223,7 @@ internal sealed partial class EngineAudio
             SoundLayer[] own = LayersOf(entry.Sound, entry.Shape);
             WriteLayers($"{SoundFolder}/{name}.ogg", own, placed);
             var sets = new JsonArray();
-            foreach (InstalledSoundEffectSetShape set in entry.ByDataSet)
+            foreach (SoundEffectSetShape set in entry.ByDataSet)
             {
                 SoundLayer[] layers = LayersOf(entry.Sound, set.Shape);
                 if (layers.SequenceEqual(own))
@@ -330,7 +330,7 @@ internal sealed partial class EngineAudio
         long perUpdate = manifest.SampleRate / 60;
         var holding = new JsonObject();
         JsonArray whileSounding = [], heardOverHolds = [], enters = [], clears = [], heardThrough = [];
-        foreach (InstalledSoundEffectClip entry in manifest.SoundEffects)
+        foreach (SoundEffectClip entry in manifest.SoundEffects)
         {
             string name = EngineNames.SoundOrStop(entry.Sound);
             SoundEffectClipPolicy policy = entry.Policy;
@@ -338,10 +338,10 @@ internal sealed partial class EngineAudio
             {
                 switch (entry.Shape)
                 {
-                    case InstalledOneShotSoundEffect one:
+                    case OneShotSoundEffect one:
                         holding[name] = one.ActiveFrames / perUpdate;
                         break;
-                    case InstalledLoopingSoundEffect:
+                    case LoopingSoundEffect:
                         whileSounding.Add(name);
                         break;
                     default:

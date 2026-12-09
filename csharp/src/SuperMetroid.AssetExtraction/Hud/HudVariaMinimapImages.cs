@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Hud;
 internal sealed partial record HudVariaMinimapCellImage(VariaMapTile Tile, MinimapShade Shade) : HudImage
 {
     /// <inheritdoc/>
-    public override string FrameName => $"Hud.VariaMinimap.{Tile.Name}.{MinimapShadeKeys.Installed.Of(Shade)}";
+    public override string FrameName => $"Hud.VariaMinimap.{Tile.Name}.{MinimapShadeKeys.Written.Of(Shade)}";
 }
 
 /// <summary>An item mark as the HUD's map draws it over a cell (#3041), in the colours of an explored cell.</summary>

@@ -28,7 +28,7 @@ internal static partial class SamusBeamColours
     /// The sixteen colours <paramref name="combination"/>'s beams show: SpaceTime's defined black, or the installed palette
     /// of the combination whose shade it shows (<see cref="SamusShades.ShownBeamShade"/>).
     /// </summary>
-    internal static RgbColor[] Of(SamusBeamCombination combination, InstalledBeamPalettes palettes)
+    internal static RgbColor[] Of(SamusBeamCombination combination, BeamPaletteSet palettes)
     {
         Ensure.NotNull(palettes);
         return combination == SpacetimeBeamGraphicsDefinitions.Selection

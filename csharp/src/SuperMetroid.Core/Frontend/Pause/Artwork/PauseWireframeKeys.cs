@@ -7,14 +7,14 @@ namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 internal static partial class PauseWireframeKeys
 {
     /// <summary>Each wireframe suit's installed key.</summary>
-    internal static InstalledKeys<PauseWireframeSuit> Suits { get; } = new(new Dictionary<PauseWireframeSuit, string>
+    internal static WrittenKeys<PauseWireframeSuit> Suits { get; } = new(new Dictionary<PauseWireframeSuit, string>
     {
         [PauseWireframeSuit.PowerSuit] = "PowerSuit",
         [PauseWireframeSuit.VariaSuit] = "VariaSuit",
     });
 
     /// <summary>Each wireframe boots' installed key.</summary>
-    internal static InstalledKeys<PauseWireframeBoots> Boots { get; } = new(new Dictionary<PauseWireframeBoots, string>
+    internal static WrittenKeys<PauseWireframeBoots> Boots { get; } = new(new Dictionary<PauseWireframeBoots, string>
     {
         [PauseWireframeBoots.RegularBoots] = "RegularBoots",
         [PauseWireframeBoots.HiJumpBoots] = "HiJumpBoots",

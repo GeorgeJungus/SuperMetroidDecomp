@@ -14,7 +14,7 @@ public static partial class RoomObjectBotwoonWallFrames
         RoomObjectFrameExtractor.DrawFamily("Botwoon wall", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Assigns the lone wall-clear draw its stable artwork key and rejects other draw identities.</summary>

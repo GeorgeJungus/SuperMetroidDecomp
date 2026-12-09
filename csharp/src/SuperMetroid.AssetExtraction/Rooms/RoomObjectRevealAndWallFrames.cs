@@ -34,7 +34,7 @@ public static partial class RoomObjectRevealAndWallFrames
         RoomObjectFrameExtractor.DrawFamily("Reveal and wall", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Every reveal and wall frame's draw list, built from the geometry and collision the game writes.</summary>

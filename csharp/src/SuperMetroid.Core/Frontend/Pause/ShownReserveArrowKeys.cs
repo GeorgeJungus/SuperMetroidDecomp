@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Pause;
 internal static partial class ShownReserveArrowKeys
 {
     /// <summary>Each ShownReserveArrow member's installed key.</summary>
-    internal static InstalledKeys<ShownReserveArrow> Installed { get; } = new(new Dictionary<ShownReserveArrow, string>
+    internal static WrittenKeys<ShownReserveArrow> Written { get; } = new(new Dictionary<ShownReserveArrow, string>
     {
         [ShownReserveArrow.NoReserves] = "NoReserves",
         [ShownReserveArrow.Lit] = "Lit",

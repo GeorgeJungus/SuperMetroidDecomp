@@ -20,11 +20,11 @@ internal static partial class RoomLevelStreamExtractor
 {
     /// <summary>Every retail level's typed terrain and where each room's door blocks lead, decoded from the cartridge.</summary>
     /// <exception cref="InvalidDataException">A compressed level is invalid or malformed.</exception>
-    internal static InstalledRoomLevelStreams Decode(ISnesAddressSpace bus)
+    internal static RoomLevelStreams Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         IImportCartridgeSource cartridge = bus;
-        var levels = new Dictionary<RoomLevelId, InstalledRoomLevel>(RoomLevelArtworkExtractor.RetailLevels.Count);
+        var levels = new Dictionary<RoomLevelId, RoomLevel>(RoomLevelArtworkExtractor.RetailLevels.Count);
         var doorLinks = new Dictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>>();
         foreach ((RoomLevelId level, int width) in RoomLevelArtworkExtractor.RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
         {
@@ -32,7 +32,7 @@ internal static partial class RoomLevelStreamExtractor
             levels.Add(level, RoomLevelStreamDecoder.Decode(level, stream, width, RoomLevelArtworkExtractor.RetailLevelAreas[level]));
             doorLinks.Add(level, RoomLevelStreamDecoder.DoorLinks(level, stream, width));
         }
-        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockExtractor.Decode(doorLinks),
+        return new RoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockExtractor.Decode(doorLinks),
             RoomDoorBlockExtractor.RetailUses);
     }
 }

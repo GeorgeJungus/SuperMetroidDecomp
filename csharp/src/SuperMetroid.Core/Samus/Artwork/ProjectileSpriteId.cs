@@ -15,5 +15,5 @@ public readonly partial record struct ProjectileSpriteId(ProjectileSpriteGroup G
         : Pose;
 
     /// <summary>The composition's name in installed composition and binding files, such as <c>"Power.UpRight"</c>.</summary>
-    public string Name => $"{ProjectileSpriteGroupKeys.Installed.Of(Group)}.{Pose}";
+    public string Name => $"{ProjectileSpriteGroupKeys.Written.Of(Group)}.{Pose}";
 }

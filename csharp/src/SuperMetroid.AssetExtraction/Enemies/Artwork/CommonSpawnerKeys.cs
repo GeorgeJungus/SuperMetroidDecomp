@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 internal static partial class CommonSpawnerKeys
 {
     /// <summary>Each CommonSpawner member's installed key.</summary>
-    internal static InstalledKeys<CommonSpawner> Installed { get; } = new(new Dictionary<CommonSpawner, string>
+    internal static WrittenKeys<CommonSpawner> Written { get; } = new(new Dictionary<CommonSpawner, string>
     {
         [CommonSpawner.EscapeExplosionsBehavior] = "EscapeExplosionsBehavior",
         [CommonSpawner.ZebesEscapeExplosionDefinitions] = "ZebesEscapeExplosionDefinitions",

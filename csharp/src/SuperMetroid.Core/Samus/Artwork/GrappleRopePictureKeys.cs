@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class GrappleRopePictureKeys
 {
     /// <summary>Each GrappleRopePicture member's installed key.</summary>
-    internal static InstalledKeys<GrappleRopePicture> Installed { get; } = new(new Dictionary<GrappleRopePicture, string>
+    internal static WrittenKeys<GrappleRopePicture> Written { get; } = new(new Dictionary<GrappleRopePicture, string>
     {
         [GrappleRopePicture.Start] = "Start",
         [GrappleRopePicture.Quarter] = "Quarter",

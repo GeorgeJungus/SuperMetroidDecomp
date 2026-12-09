@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 internal static partial class CinematicSpriteFamilyKeys
 {
     /// <summary>Each CinematicSpriteFamily member's installed key.</summary>
-    internal static InstalledKeys<CinematicSpriteFamily> Installed { get; } = new(new Dictionary<CinematicSpriteFamily, string>
+    internal static WrittenKeys<CinematicSpriteFamily> Written { get; } = new(new Dictionary<CinematicSpriteFamily, string>
     {
         [CinematicSpriteFamily.IntroDiscoveryActor] = "IntroDiscoveryActor",
         [CinematicSpriteFamily.IntroEggEffect] = "IntroEggEffect",

@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Drawing;
@@ -161,7 +161,7 @@ internal static partial class SamusBodySheetComposer
     /// alike share with the colouring <see cref="SamusBodyColouringDefinitions"/> names for any pose that shows it.
     /// </summary>
     /// <exception cref="InvalidDataException">Poses with two different colourings show one picture.</exception>
-    private static List<SheetBody> Bodies(SamusBodySources body, InstalledSamusBody installed)
+    private static List<SheetBody> Bodies(SamusBodySources body, SamusBodyBinding installed)
     {
         SamusSpritemapSources spritemaps = body.Spritemaps;
         var bodies = new List<SheetBody>();

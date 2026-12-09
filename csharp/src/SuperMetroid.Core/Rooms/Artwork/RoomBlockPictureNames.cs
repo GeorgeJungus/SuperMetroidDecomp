@@ -35,7 +35,7 @@ public static partial class RoomBlockPictureNames
     /// </summary>
     public static string OfCollectible(CollectiblePicture collectible) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"collectible {InWorldCollectibleKindKeys.Installed.Of(collectible.Kind)} {CollectibleLookKeys.Installed.Of(collectible.Look)}");
+            $"collectible {InWorldCollectibleKindKeys.Written.Of(collectible.Kind)} {CollectibleLookKeys.Written.Of(collectible.Look)}");
 
     /// <summary>
     /// The name the pictures of cell <paramref name="cell"/> of background image <paramref name="background"/> begin with

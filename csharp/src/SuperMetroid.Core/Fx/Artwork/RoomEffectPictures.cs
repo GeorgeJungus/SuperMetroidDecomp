@@ -11,11 +11,11 @@ namespace SuperMetroid.Core.Fx.Artwork;
 public static partial class RoomEffectPictures
 {
     /// <summary>The name, in a room's effect overlay picture sheet, of the surface strip of liquid effect <paramref name="type"/>.</summary>
-    public static string SurfaceName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Installed.Of(type)}.Surface";
+    public static string SurfaceName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Written.Of(type)}.Surface";
 
     /// <summary>The name, in a room's effect overlay picture sheet, of the body of liquid effect <paramref name="type"/>.</summary>
-    public static string BodyName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Installed.Of(type)}.Body";
+    public static string BodyName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Written.Of(type)}.Body";
 
     /// <summary>The name, in a room's effect overlay picture sheet, of the picture of atmosphere effect <paramref name="type"/>.</summary>
-    public static string AtmosphereName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Installed.Of(type)}";
+    public static string AtmosphereName(RoomFxType type) => $"Fx{RoomFxTypeKeys.Written.Of(type)}";
 }

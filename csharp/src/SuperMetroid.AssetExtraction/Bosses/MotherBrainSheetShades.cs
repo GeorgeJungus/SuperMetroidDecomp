@@ -87,12 +87,12 @@ internal static partial class MotherBrainSheetShades
     /// The shades of the sheets Mother Brain's encounter draws: her brain and neck, the Baby, and the objects she
     /// spawns, from her installed colours in <paramref name="maps"/> and <paramref name="bosses"/>.
     /// </summary>
-    internal static IReadOnlyList<SheetShade> Sprites(ImportAreaMapPresentation maps, BossSourceArtwork bosses)
+    internal static IReadOnlyList<SheetShade> Sprites(DecodedAreaMapPresentation maps, BossSourceArtwork bosses)
     {
         Ensure.NotNull(bosses);
-        ImportAreaMapPresentation presentation = Ensure.NotNull(maps);
+        DecodedAreaMapPresentation presentation = Ensure.NotNull(maps);
         MotherBrainHealthPalettePresentation health = presentation.MotherBrainHealthPalette;
-        InstalledMotherBrainRainbowPalette rainbow = presentation.MotherBrainRainbowColours;
+        MotherBrainRainbowPalette rainbow = presentation.MotherBrainRainbowColours;
         MotherBrainRoomColorPresentation room = presentation.MotherBrainRoomColors;
         MotherBrainDeathColorCatalog death = bosses.MotherBrainDeathColors;
         BabyMetroidCutsceneColorCatalog baby = bosses.BabyMetroidCutsceneColors;
@@ -122,12 +122,12 @@ internal static partial class MotherBrainSheetShades
     }
 
     /// <summary>The shades of her body layer: her body's health bands, rainbow, grey and death fades.</summary>
-    internal static IReadOnlyList<SheetShade> BodyLayer(ImportAreaMapPresentation maps, BossSourceArtwork bosses)
+    internal static IReadOnlyList<SheetShade> BodyLayer(DecodedAreaMapPresentation maps, BossSourceArtwork bosses)
     {
         Ensure.NotNull(maps);
         Ensure.NotNull(bosses);
         MotherBrainHealthPalettePresentation health = maps.MotherBrainHealthPalette;
-        InstalledMotherBrainRainbowPalette rainbow = maps.MotherBrainRainbowColours;
+        MotherBrainRainbowPalette rainbow = maps.MotherBrainRainbowColours;
         MotherBrainDeathColorCatalog death = bosses.MotherBrainDeathColors;
         var shades = new List<SheetShade>([.. HealthBackground(health), .. RainbowBackground(rainbow)]);
         foreach (MotherBrainFadeImage image in Images(MotherBrainFadeDefinitions.DeathBody, death.BodyFadeFrameCount))
@@ -136,7 +136,7 @@ internal static partial class MotherBrainSheetShades
     }
 
     /// <summary>The shades her fight lays over her room's pictures: its flash and steady colours, and its lights going out and recovering.</summary>
-    internal static IReadOnlyList<SheetShade> Room(ImportAreaMapPresentation maps)
+    internal static IReadOnlyList<SheetShade> Room(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         return RoomBackground(maps.MotherBrainRoomColors);
@@ -160,7 +160,7 @@ internal static partial class MotherBrainSheetShades
     /// The sprite shades of her rainbow colours: her brain's and rear legs' colours in each rainbow phase, restored, in
     /// each step of the drain to grey and the revival from it, and her brain's in each step of the fake death's fades.
     /// </summary>
-    internal static List<SheetShade> RainbowSprites(InstalledMotherBrainRainbowPalette rainbow)
+    internal static List<SheetShade> RainbowSprites(MotherBrainRainbowPalette rainbow)
     {
         Ensure.NotNull(rainbow);
         var shades = new List<SheetShade>();
@@ -192,7 +192,7 @@ internal static partial class MotherBrainSheetShades
         }
         return shades;
 
-        SheetShade Phase(PictureShade shade, InstalledMotherBrainRainbowPalette.PaletteFrame phase) =>
+        SheetShade Phase(PictureShade shade, MotherBrainRainbowPalette.PaletteFrame phase) =>
             BrainAndLegs(shade, LegsRow + FirstColour, Colours(phase.Body.Length, colour => phase.Body[colour]), Colours(phase.LegCount, phase.Leg));
     }
 
@@ -207,13 +207,13 @@ internal static partial class MotherBrainSheetShades
     }
 
     /// <summary>The background shades of her rainbow colours: her body's colours in each rainbow phase, restored, and in each step of the drain and revival.</summary>
-    internal static List<SheetShade> RainbowBackground(InstalledMotherBrainRainbowPalette rainbow)
+    internal static List<SheetShade> RainbowBackground(MotherBrainRainbowPalette rainbow)
     {
         Ensure.NotNull(rainbow);
         var shades = new List<SheetShade>();
         foreach (MotherBrainRainbowImage image in Steps(MotherBrainRainbowImage.All, rainbow.rainbow.Length, "rainbow"))
         {
-            InstalledMotherBrainRainbowPalette.PaletteFrame phase = rainbow.rainbow[image.Step];
+            MotherBrainRainbowPalette.PaletteFrame phase = rainbow.rainbow[image.Step];
             shades.Add(Body(MotherBrainShades.Rainbow(image), Colours(phase.Body.Length, colour => phase.Body[colour])));
         }
         shades.Add(Body(MotherBrainShades.Restored, Colours(rainbow.normal.Body.Length, colour => rainbow.normal.Body[colour])));

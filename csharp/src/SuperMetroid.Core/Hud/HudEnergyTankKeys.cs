@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class HudEnergyTankKeys
 {
     /// <summary>Each HudEnergyTank member's installed key.</summary>
-    internal static InstalledKeys<HudEnergyTank> Installed { get; } = new(new Dictionary<HudEnergyTank, string>
+    internal static WrittenKeys<HudEnergyTank> Written { get; } = new(new Dictionary<HudEnergyTank, string>
     {
         [HudEnergyTank.Full] = "Full",
         [HudEnergyTank.Empty] = "Empty",

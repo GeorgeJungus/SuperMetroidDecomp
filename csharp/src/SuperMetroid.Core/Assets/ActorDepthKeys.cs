@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Assets;
 internal static partial class ActorDepthKeys
 {
     /// <summary>Each ActorDepth member's installed key.</summary>
-    internal static InstalledKeys<ActorDepth> Installed { get; } = new(new Dictionary<ActorDepth, string>
+    internal static WrittenKeys<ActorDepth> Written { get; } = new(new Dictionary<ActorDepth, string>
     {
         [ActorDepth.BehindRoom] = "BehindRoom",
         [ActorDepth.BehindRoomInFrontOfFloor] = "BehindRoomInFrontOfFloor",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Options;
 internal static partial class GameOptionsPrimaryRowKeys
 {
     /// <summary>Each GameOptionsPrimaryRow member's installed key.</summary>
-    internal static InstalledKeys<GameOptionsPrimaryRow> Installed { get; } = new(new Dictionary<GameOptionsPrimaryRow, string>
+    internal static WrittenKeys<GameOptionsPrimaryRow> Written { get; } = new(new Dictionary<GameOptionsPrimaryRow, string>
     {
         [GameOptionsPrimaryRow.StartGame] = "StartGame",
         [GameOptionsPrimaryRow.EnglishText] = "EnglishText",

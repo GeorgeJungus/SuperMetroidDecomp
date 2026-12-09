@@ -85,7 +85,7 @@ internal sealed partial class SamusPoseAnimation
     internal string NameOf(SamusAnimationFrame frame)
     {
         SamusAnimationFrame named = Require(frame);
-        return $"{SamusAnimationSegmentNameKeys.Installed.Of(named.Segment)}.{named.Frame.ToString(CultureInfo.InvariantCulture)}";
+        return $"{SamusAnimationSegmentNameKeys.Written.Of(named.Segment)}.{named.Frame.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>The frame of this animation the installation names <paramref name="name"/> (<see cref="NameOf"/>).</summary>
@@ -94,7 +94,7 @@ internal sealed partial class SamusPoseAnimation
     {
         Ensure.NotNull(name);
         int separator = name.LastIndexOf('.');
-        if (separator <= 0 || !SamusAnimationSegmentNameKeys.Installed.TryParse(name[..separator], out SamusAnimationSegmentName segment) ||
+        if (separator <= 0 || !SamusAnimationSegmentNameKeys.Written.TryParse(name[..separator], out SamusAnimationSegmentName segment) ||
             !int.TryParse(name.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int frame))
             throw new InvalidDataException($"'{name}' names no animation frame.");
         return Array.Find(segments, candidate => candidate.Name == segment) is { } named && (named.End is not null || frame < named.Delays.Count)

@@ -34,7 +34,7 @@ internal static partial class CeresCinematicPictureSheetComposer
     /// engine's flicker shades only the gunship's floor.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture's tile names a character the scene never loads.</exception>
-    internal static ComposedSpriteSheet Compose(ImportIntroCinematicArtwork intro) =>
+    internal static ComposedSpriteSheet Compose(DecodedIntroCinematicArtwork intro) =>
         Compose(Ensure.NotNull(intro).FlightCharacters, intro);
 
     /// <summary>
@@ -42,7 +42,7 @@ internal static partial class CeresCinematicPictureSheetComposer
     /// artwork, as an installation whose flight artwork is replaced composes it.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture's tile names a character the scene never loads.</exception>
-    internal static ComposedSpriteSheet Compose(CeresFlightCharacters ceresFlight, ImportIntroCinematicArtwork intro)
+    internal static ComposedSpriteSheet Compose(CeresFlightCharacters ceresFlight, DecodedIntroCinematicArtwork intro)
     {
         Ensure.NotNull(ceresFlight);
         Ensure.NotNull(intro);

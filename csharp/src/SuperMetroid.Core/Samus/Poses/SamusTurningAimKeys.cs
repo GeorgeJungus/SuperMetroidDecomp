@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal static partial class SamusTurningAimKeys
 {
     /// <summary>Each SamusTurningAim member's installed key.</summary>
-    internal static InstalledKeys<SamusTurningAim> Installed { get; } = new(new Dictionary<SamusTurningAim, string>
+    internal static WrittenKeys<SamusTurningAim> Written { get; } = new(new Dictionary<SamusTurningAim, string>
     {
         [SamusTurningAim.Up] = "Up",
         [SamusTurningAim.Neutral] = "Neutral",

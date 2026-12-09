@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class RoomGraphicsSetKeys
 {
     /// <summary>Each RoomGraphicsSet member's installed key.</summary>
-    internal static InstalledKeys<RoomGraphicsSet> Installed { get; } = new(new Dictionary<RoomGraphicsSet, string>
+    internal static WrittenKeys<RoomGraphicsSet> Written { get; } = new(new Dictionary<RoomGraphicsSet, string>
     {
         [RoomGraphicsSet.UpperCrateria] = "UpperCrateria",
         [RoomGraphicsSet.RedCrateria] = "RedCrateria",

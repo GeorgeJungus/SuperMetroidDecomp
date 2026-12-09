@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class BlockArrangementKeys
 {
     /// <summary>Each BlockArrangement member's installed key.</summary>
-    internal static InstalledKeys<BlockArrangement> Installed { get; } = new(new Dictionary<BlockArrangement, string>
+    internal static WrittenKeys<BlockArrangement> Written { get; } = new(new Dictionary<BlockArrangement, string>
     {
         [BlockArrangement.Single] = "single",
         [BlockArrangement.Horizontal] = "horizontal",

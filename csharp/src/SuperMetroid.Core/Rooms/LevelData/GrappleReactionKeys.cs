@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class GrappleReactionKeys
 {
     /// <summary>Each GrappleReaction member's installed key.</summary>
-    internal static InstalledKeys<GrappleReaction> Installed { get; } = new(new Dictionary<GrappleReaction, string>
+    internal static WrittenKeys<GrappleReaction> Written { get; } = new(new Dictionary<GrappleReaction, string>
     {
         [GrappleReaction.Anchor] = "Anchor",
         [GrappleReaction.RespawningBreakableAnchor] = "RespawningBreakableAnchor",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class SamusArmCannonCoverFrameKeys
 {
     /// <summary>Each SamusArmCannonCoverFrame member's installed key.</summary>
-    internal static InstalledKeys<SamusArmCannonCoverFrame> Installed { get; } = new(new Dictionary<SamusArmCannonCoverFrame, string>
+    internal static WrittenKeys<SamusArmCannonCoverFrame> Written { get; } = new(new Dictionary<SamusArmCannonCoverFrame, string>
     {
         [SamusArmCannonCoverFrame.SlightlyOpen] = "SlightlyOpen",
         [SamusArmCannonCoverFrame.HalfOpen] = "HalfOpen",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Fx;
 internal static partial class RoomFxTypeKeys
 {
     /// <summary>Each RoomFxType member's installed key.</summary>
-    internal static InstalledKeys<RoomFxType> Installed { get; } = new(new Dictionary<RoomFxType, string>
+    internal static WrittenKeys<RoomFxType> Written { get; } = new(new Dictionary<RoomFxType, string>
     {
         [RoomFxType.None] = "None",
         [RoomFxType.Lava] = "Lava",

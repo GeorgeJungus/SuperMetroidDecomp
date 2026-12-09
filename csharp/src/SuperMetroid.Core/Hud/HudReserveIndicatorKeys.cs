@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class HudReserveIndicatorKeys
 {
     /// <summary>Each HudReserveIndicator member's installed key.</summary>
-    internal static InstalledKeys<HudReserveIndicator> Installed { get; } = new(new Dictionary<HudReserveIndicator, string>
+    internal static WrittenKeys<HudReserveIndicator> Written { get; } = new(new Dictionary<HudReserveIndicator, string>
     {
         [HudReserveIndicator.Filled] = "Filled",
         [HudReserveIndicator.Empty] = "Empty",

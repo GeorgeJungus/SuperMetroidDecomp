@@ -10,11 +10,11 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 public sealed partial class ChozoAndTubeColorCatalog
 {
     /// <summary>The installed tube-crack colours.</summary>
-    private readonly InstalledColourRows tubeCracks;
+    private readonly ColourRows tubeCracks;
     /// <summary>The installed Wrecked Ship statue colours.</summary>
-    private readonly InstalledColourRows wreckedShip;
+    private readonly ColourRows wreckedShip;
     /// <summary>The installed Lower Norfair statue colours.</summary>
-    private readonly InstalledColourRows lowerNorfair;
+    private readonly ColourRows lowerNorfair;
 
     /// <summary>Keeps the complete installed images.</summary>
     /// <param name="tubeCracks">The tube cracks' colours.</param>
@@ -23,9 +23,9 @@ public sealed partial class ChozoAndTubeColorCatalog
     /// <exception cref="InvalidDataException">An image is missing a colour.</exception>
     internal ChozoAndTubeColorCatalog(RgbColor[] tubeCracks, RgbColor[] wreckedShip, RgbColor[] lowerNorfair)
     {
-        this.tubeCracks = new InstalledColourRows(tubeCracks, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube tube cracks");
-        this.wreckedShip = new InstalledColourRows(wreckedShip, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube Wrecked Ship");
-        this.lowerNorfair = new InstalledColourRows(lowerNorfair, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube Lower Norfair");
+        this.tubeCracks = new ColourRows(tubeCracks, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube tube cracks");
+        this.wreckedShip = new ColourRows(wreckedShip, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube Wrecked Ship");
+        this.lowerNorfair = new ColourRows(lowerNorfair, ChozoAndTubeColorDefinitions.ColorCount, "Chozo/tube Lower Norfair");
     }
 
     /// <summary>Gets installed tube-crack ink 0–31.</summary>

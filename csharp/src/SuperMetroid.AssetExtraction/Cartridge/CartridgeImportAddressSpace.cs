@@ -1,4 +1,4 @@
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 
 namespace SuperMetroid.AssetExtraction.Cartridge;
 
@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 /// serve fails at its caller rather than returning bytes nothing wrote (#1688).
 /// </remarks>
 public sealed partial class CartridgeImportAddressSpace : ISnesAddressSpace,
-    IImportCartridgeSource, IRestoredSharedContent
+    IImportCartridgeSource
 {
     /// <summary>Size in bytes of the unheadered retail Super Metroid ROM image: 3 MiB.</summary>
     public const int RetailRomByteCount = CartridgeFormatDefinitions.RetailRomByteCount;

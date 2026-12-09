@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Map;
 internal static partial class MapCellShadeKeys
 {
     /// <summary>Each MapCellShade member's installed key.</summary>
-    internal static InstalledKeys<MapCellShade> Installed { get; } = new(new Dictionary<MapCellShade, string>
+    internal static WrittenKeys<MapCellShade> Written { get; } = new(new Dictionary<MapCellShade, string>
     {
         [MapCellShade.Unexplored] = "Unexplored",
         [MapCellShade.Explored] = "Explored",

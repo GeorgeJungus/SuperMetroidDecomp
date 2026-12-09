@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Rooms.LevelData;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Rooms.RoomObjects;
@@ -56,7 +56,7 @@ internal sealed partial class EngineRoomObjects
     /// <summary>Draws what <see cref="BlockPixels"/> gives, for the picture named <paramref name="frame"/>.</summary>
     internal static RgbaPixel[]? DrawPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         RgbaPixel[]? behind = sheets.FramePixels(family, graphicsSet, frame, Block, Block);
         RgbaPixel[]? front = sheets.FramePixels(family, graphicsSet, $"{frame}^front", Block, Block);
         if (behind is null && front is null)
@@ -86,7 +86,7 @@ internal sealed partial class EngineRoomObjects
     /// <summary>Finds what <see cref="NamedBlockRegions"/> gives.</summary>
     internal static int[]? DrawRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         if (!sheets.HasRegions(family, graphicsSet))
             return null;
         RgbaPixel[]? behind = sheets.FramePixels(family, graphicsSet, frame, Block, Block);
@@ -119,7 +119,7 @@ internal sealed partial class EngineRoomObjects
     /// <summary>Draws what <see cref="NamedBlockFrontPixels"/> gives.</summary>
     internal static RgbaPixel[]? DrawFrontPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         RgbaPixel[]? front = sheets.FramePixels(family, graphicsSet, $"{frame}^front", Block, Block);
         if (front is null || Array.TrueForAll(front, pixel => pixel.A == 0))
             return null;
@@ -144,7 +144,7 @@ internal sealed partial class EngineRoomObjects
     /// <summary>Finds what <see cref="NamedBlockFrontRegions"/> gives.</summary>
     internal static int[]? DrawFrontRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         if (!sheets.HasRegions(family, graphicsSet) || sheets.FrameRegions(family, graphicsSet, $"{frame}^front", Block, Block) is not { } front)
             return null;
         var regions = new int[Block * Block];
@@ -171,7 +171,7 @@ internal sealed partial class EngineRoomObjects
     /// <exception cref="InvalidDataException">No set of graphics has the picture.</exception>
     internal string SheetPicture(string picture, string folder, string name)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         name = EngineSheets.FileName(name);
         bool written = false;
         foreach (string graphicsSet in _graphicsSets)

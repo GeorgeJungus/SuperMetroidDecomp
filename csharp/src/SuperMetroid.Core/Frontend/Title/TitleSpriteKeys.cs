@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Title;
 internal static partial class TitleSpriteKeys
 {
     /// <summary>Each TitleSprite member's installed key.</summary>
-    internal static InstalledKeys<TitleSprite> Installed { get; } = new(new Dictionary<TitleSprite, string>
+    internal static WrittenKeys<TitleSprite> Written { get; } = new(new Dictionary<TitleSprite, string>
     {
         [TitleSprite.SuperMetroidLogo] = "SuperMetroidLogo",
         [TitleSprite.NintendoCopyright] = "NintendoCopyright",

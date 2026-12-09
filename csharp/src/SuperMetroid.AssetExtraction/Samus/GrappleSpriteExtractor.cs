@@ -15,7 +15,7 @@ public static partial class GrappleSpriteExtractor
     /// <returns>A new UTF-8 JSON buffer with one endpoint style and four segment styles; tile coordinates use the shared sixteen-column OBJ character grid.</returns>
     /// <remarks>Adjacent duration words, rope layout, connection state, and animation control flow remain compiled and are not serialized.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    internal static InstalledGrappleSprites Decode(ISnesAddressSpace bus)
+    internal static GrappleSprites Decode(ISnesAddressSpace bus)
     {
         SpritePart Read(int address)
         {

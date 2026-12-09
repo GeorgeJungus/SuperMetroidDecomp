@@ -11,5 +11,5 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <param name="DeathPalettes">Her suited and suitless death colours, which pre-colour her death shades.</param>
 /// <param name="DeathTiles">The characters of her suit explosion.</param>
 /// <param name="ArmCannonCover">The arm cannon's cover characters, bound to its decoded tables.</param>
-public sealed partial record SamusBodyDecode(SamusBodyCharacterArtwork Characters, InstalledSamusBody Installed,
-    InstalledSamusDeathPalettes DeathPalettes, SamusDeathTileAtlas DeathTiles, SamusArmCannonCoverCharacters ArmCannonCover);
+public sealed partial record SamusBodyDecode(SamusBodyCharacterArtwork Characters, SamusBodyBinding Installed,
+    SamusDeathPalettes DeathPalettes, SamusDeathTileAtlas DeathTiles, SamusArmCannonCoverCharacters ArmCannonCover);

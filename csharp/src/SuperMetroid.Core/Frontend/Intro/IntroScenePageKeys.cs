@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 internal static partial class IntroScenePageKeys
 {
     /// <summary>Each IntroScenePage member's installed key.</summary>
-    internal static InstalledKeys<IntroScenePage> Installed { get; } = new(new Dictionary<IntroScenePage, string>
+    internal static WrittenKeys<IntroScenePage> Written { get; } = new(new Dictionary<IntroScenePage, string>
     {
         [IntroScenePage.MotherBrainRoom] = "MotherBrainRoom",
         [IntroScenePage.BabyDiscoveryRoom] = "BabyDiscoveryRoom",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 internal static partial class ZebesRevealActorRoleKeys
 {
     /// <summary>Each ZebesRevealActorRole member's installed key.</summary>
-    internal static InstalledKeys<ZebesRevealActorRole> Installed { get; } = new(new Dictionary<ZebesRevealActorRole, string>
+    internal static WrittenKeys<ZebesRevealActorRole> Written { get; } = new(new Dictionary<ZebesRevealActorRole, string>
     {
         [ZebesRevealActorRole.Planet] = "Planet",
         [ZebesRevealActorRole.StarsUpperLeft] = "StarsUpperLeft",

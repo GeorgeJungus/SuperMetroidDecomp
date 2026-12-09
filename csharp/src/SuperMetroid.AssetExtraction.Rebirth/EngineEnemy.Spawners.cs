@@ -37,7 +37,7 @@ internal sealed partial class EngineEnemy
     }
 
     /// <summary>The name the installation keeps what the old enemy spawns under.</summary>
-    internal string Spawner => SuperMetroid.Core.Enemies.EnemyDefinitionIdKeys.Installed.Of(_id);
+    internal string Spawner => SuperMetroid.Core.Enemies.EnemyDefinitionIdKeys.Written.Of(_id);
 
     /// <summary>
     /// Makes a timeline that ends one that rests on its last picture instead. The old game's thrown things hold their

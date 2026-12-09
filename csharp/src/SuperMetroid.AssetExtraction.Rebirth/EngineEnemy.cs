@@ -257,7 +257,7 @@ internal sealed partial class EngineEnemy
     /// <exception cref="InvalidDataException">Its own pictures are not cut from one sheet.</exception>
     internal EngineEnemy ShadedSet(string after, string shade)
     {
-        const string family = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
         string sheet = Places.TryGetValue(Folder, out IReadOnlyList<string>? own) && own.Count == 1
             ? own[0]
             : throw new InvalidDataException($"The pictures of {_file} are not cut from one sheet, to be cut again in the shade {shade}.");

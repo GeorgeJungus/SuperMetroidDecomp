@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class HudIconKeys
 {
     /// <summary>Each HudIcon member's installed key.</summary>
-    internal static InstalledKeys<HudIcon> Installed { get; } = new(new Dictionary<HudIcon, string>
+    internal static WrittenKeys<HudIcon> Written { get; } = new(new Dictionary<HudIcon, string>
     {
         [HudIcon.Missile] = "Missile",
         [HudIcon.SuperMissile] = "SuperMissile",

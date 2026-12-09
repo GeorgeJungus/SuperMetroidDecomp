@@ -63,7 +63,7 @@ public static partial class RoomObjectDraygonCannonFrames
         new("Draygon cannon", Layouts());
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledDraygonCannonFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static DraygonCannonFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -79,7 +79,7 @@ public static partial class RoomObjectDraygonCannonFrames
             if (!RoomObjectDrawIdentity.TryShape(DraygonCannonDraws.Family, draw, out RoomBlockShape? described))
                 throw new InvalidOperationException($"Draygon cannon frame {frame} has no shape.");
             layouts.Add(new(frame, RoomObjectFrameLayout.Of(draw, described, Ensure.Listed(RowsByFacing, Ensure.Listed(Facings, frame))),
-                DraygonCannonDrawKeys.Installed.Of(frame)));
+                DraygonCannonDrawKeys.Written.Of(frame)));
         }
         return layouts;
     }

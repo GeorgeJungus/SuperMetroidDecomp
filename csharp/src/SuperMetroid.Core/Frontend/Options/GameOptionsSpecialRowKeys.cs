@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Options;
 internal static partial class GameOptionsSpecialRowKeys
 {
     /// <summary>Each GameOptionsSpecialRow member's installed key.</summary>
-    internal static InstalledKeys<GameOptionsSpecialRow> Installed { get; } = new(new Dictionary<GameOptionsSpecialRow, string>
+    internal static WrittenKeys<GameOptionsSpecialRow> Written { get; } = new(new Dictionary<GameOptionsSpecialRow, string>
     {
         [GameOptionsSpecialRow.IconCancel] = "IconCancel",
         [GameOptionsSpecialRow.Moonwalk] = "Moonwalk",

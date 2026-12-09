@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal static partial class SamusAnimationSegmentNameKeys
 {
     /// <summary>Each SamusAnimationSegmentName member's installed key.</summary>
-    internal static InstalledKeys<SamusAnimationSegmentName> Installed { get; } = new(new Dictionary<SamusAnimationSegmentName, string>
+    internal static WrittenKeys<SamusAnimationSegmentName> Written { get; } = new(new Dictionary<SamusAnimationSegmentName, string>
     {
         [SamusAnimationSegmentName.Main] = "Main",
         [SamusAnimationSegmentName.Cycle] = "Cycle",

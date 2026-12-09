@@ -84,7 +84,7 @@ internal static partial class AudioClipExporter
         ClipRate rate,
         MusicLoopPoint loopPoint,
         Action<MusicClipEntry>? musicRendered = null,
-        Action<InstalledSoundEffectClip>? effectRendered = null)
+        Action<SoundEffectClip>? effectRendered = null)
     {
         Ensure.NotNull(catalog);
         Ensure.NotNull(keep);
@@ -101,7 +101,7 @@ internal static partial class AudioClipExporter
         // Each song's first listing is analysed first, which is quick, so the songs are rendered the longest first: the
         // longest are begun at once rather than whenever their turn comes, and no core is left rendering one at the end.
         var firstAnalyses = new MusicTrackAnalysis[songs.Length];
-        InstallationWork.For(0, songs.Length, song =>
+        ExtractionWork.For(0, songs.Length, song =>
         {
             MusicKey first = tracks[songs[song][0]];
             firstAnalyses[song] = MusicTrackAnalysis.Analyze(catalog, first.Bank, first.Track, loopPoint);
@@ -114,10 +114,10 @@ internal static partial class AudioClipExporter
         // differently, and begun last they would be the last thing rendered. Then the songs, longest first, then the
         // rest of the effects. A piece of work is a song (its index, from 0) or an effect (its index, from the songs' count).
         var music = new MusicClipEntry[tracks.Count];
-        var soundEffects = new InstalledSoundEffectClip[effects.Count];
+        var soundEffects = new SoundEffectClip[effects.Count];
         ILookup<bool, int> effectsLooping = Enumerable.Range(0, effects.Count).ToLookup(effect => Loops(scans, EffectOf(catalog, effects[effect])));
         int[] work = [.. effectsLooping[true].Select(effect => songs.Length + effect), .. longestFirst, .. effectsLooping[false].Select(effect => songs.Length + effect)];
-        InstallationWork.For(0, work.Length, index =>
+        ExtractionWork.For(0, work.Length, index =>
         {
             int piece = work[index];
             if (piece < songs.Length)
@@ -126,7 +126,7 @@ internal static partial class AudioClipExporter
             }
             else
             {
-                InstalledSoundEffectClip effect = ExportSoundEffect(catalog, keep, files, scans, effects[piece - songs.Length], rate);
+                SoundEffectClip effect = ExportSoundEffect(catalog, keep, files, scans, effects[piece - songs.Length], rate);
                 soundEffects[piece - songs.Length] = effect;
                 effectRendered?.Invoke(effect);
             }
@@ -259,7 +259,7 @@ internal static partial class AudioClipExporter
     /// the one room state that plays it loads (#2603).
     /// </summary>
     /// <exception cref="InvalidDataException">The effect plays an instrument its render context cannot play.</exception>
-    private static InstalledSoundEffectClip ExportSoundEffect(
+    private static SoundEffectClip ExportSoundEffect(
         ExtractedAudioAssetCatalog catalog,
         Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
@@ -283,15 +283,15 @@ internal static partial class AudioClipExporter
             IReadOnlyList<ChannelLoop> channels =
                 SoundEffectRendering.FindChannelLoops(catalog, context, key.Library, key.Command, effect.ChannelPrograms.Count);
             LayerRender[] layers = [.. channels.Select(loop => RenderLayer(catalog, keep, files, key, context, loop, rate))];
-            var looping = new InstalledLoopingSoundEffect([.. layers.Select(layer => layer.Layer)]);
-            return new InstalledSoundEffectClip(sound, policy, looping)
+            var looping = new LoopingSoundEffect([.. layers.Select(layer => layer.Layer)]);
+            return new SoundEffectClip(sound, policy, looping)
             {
                 ByDataSet = DataSetShapes(catalog, scans, effect, context, looping, LayersInSet(catalog, keep, files, effect, key, layers, rate)),
             };
         }
 
         OneShotRender shot = RenderOneShot(catalog, keep, files, key, context, rate);
-        return new InstalledSoundEffectClip(sound, policy, shot.Shape)
+        return new SoundEffectClip(sound, policy, shot.Shape)
         {
             ByDataSet = DataSetShapes(catalog, scans, effect, context, shot.Shape, OneShotInSet(catalog, keep, files, key, shot, rate)),
         };
@@ -308,10 +308,10 @@ internal static partial class AudioClipExporter
         effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
 
     /// <summary>A render of one channel of a never-ending effect: its voice, what it read of the state its loads left, and the layer.</summary>
-    private sealed partial record LayerRender(int Voice, RenderFootprint Footprint, InstalledLoopingSoundEffectLayer Layer);
+    private sealed partial record LayerRender(int Voice, RenderFootprint Footprint, LoopingSoundEffectLayer Layer);
 
     /// <summary>A render of a one-shot effect: what it read of the state its loads left, and the effect as rendered.</summary>
-    private sealed partial record OneShotRender(RenderFootprint Footprint, InstalledOneShotSoundEffect Shape);
+    private sealed partial record OneShotRender(RenderFootprint Footprint, OneShotSoundEffect Shape);
 
     /// <summary>Renders one channel of a never-ending effect, <paramref name="loop"/>, with <paramref name="context"/>'s bank loaded after the shared sounds, or with them alone.</summary>
     private static LayerRender RenderLayer(
@@ -326,7 +326,7 @@ internal static partial class AudioClipExporter
         var footprint = new RenderFootprint();
         SoundEffectRendering.LoopingLayer layer = SoundEffectRendering.RenderLayer(catalog, context, key.Library, key.Command, loop, rate, footprint);
         return new LayerRender(loop.Voice, footprint,
-            new InstalledLoopingSoundEffectLayer(Write(keep, SoundEffectDirectory, files, layer.Clip), layer.LoopStart));
+            new LoopingSoundEffectLayer(Write(keep, SoundEffectDirectory, files, layer.Clip), layer.LoopStart));
     }
 
     /// <summary>Renders a one-shot effect with <paramref name="context"/>'s bank loaded after the shared sounds, or with them alone.</summary>
@@ -341,7 +341,7 @@ internal static partial class AudioClipExporter
         var footprint = new RenderFootprint();
         SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, context, key.Library, key.Command, rate, footprint);
         // A silent effect still occupies its library until its logical end, so it keeps an entry without layers.
-        return new OneShotRender(footprint, new InstalledOneShotSoundEffect(shot.ActiveFrames,
+        return new OneShotRender(footprint, new OneShotSoundEffect(shot.ActiveFrames,
             shot.Clip.Length == 0 ? null : Write(keep, SoundEffectDirectory, files, shot.Clip)));
     }
 
@@ -351,7 +351,7 @@ internal static partial class AudioClipExporter
     /// and rendered again with the set's bank loaded where no render's footprint holds. A channel the sets play alike is
     /// rendered once however many sets there are.
     /// </summary>
-    private static Func<AudioBank, ManagedSpcPlayer, InstalledSoundEffectShape> LayersInSet(
+    private static Func<AudioBank, ManagedSpcPlayer, SoundEffectShape> LayersInSet(
         ExtractedAudioAssetCatalog catalog,
         Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
@@ -364,7 +364,7 @@ internal static partial class AudioClipExporter
         return (bank, loaded) =>
         {
             IReadOnlyList<ChannelLoop>? channels = null;
-            var layers = new List<InstalledLoopingSoundEffectLayer>(home.Count);
+            var layers = new List<LoopingSoundEffectLayer>(home.Count);
             foreach (LayerRender channel in home)
             {
                 LayerRender? same = renders.FirstOrDefault(render => render.Voice == channel.Voice && render.Footprint.Holds(loaded));
@@ -383,7 +383,7 @@ internal static partial class AudioClipExporter
 
             if (channels is not null && channels.Count != home.Count)
                 throw new InvalidDataException($"{key.Library} ${key.Command:X2} loops {channels.Count} channels with {bank} loaded, and {home.Count} in its own set.");
-            return new InstalledLoopingSoundEffect(layers);
+            return new LoopingSoundEffect(layers);
         };
     }
 
@@ -392,7 +392,7 @@ internal static partial class AudioClipExporter
     /// earlier render played it, where the set holds all that render read (<see cref="RenderFootprint"/>), and rendered
     /// again with the set's bank loaded where no render's footprint holds.
     /// </summary>
-    private static Func<AudioBank, ManagedSpcPlayer, InstalledSoundEffectShape> OneShotInSet(
+    private static Func<AudioBank, ManagedSpcPlayer, SoundEffectShape> OneShotInSet(
         ExtractedAudioAssetCatalog catalog,
         Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
@@ -422,22 +422,22 @@ internal static partial class AudioClipExporter
     /// plays it; a set whose shape differs keeps it. The sets are taken in order, so a set reuses what an earlier one
     /// rendered wherever it plays the same.
     /// </summary>
-    private static List<InstalledSoundEffectSetShape> DataSetShapes(
+    private static List<SoundEffectSetShape> DataSetShapes(
         ExtractedAudioAssetCatalog catalog,
         Dictionary<string, SoundEffectProgramScan> scans,
         AudioSoundEffectMetadata effect,
         AudioBank? context,
-        InstalledSoundEffectShape shape,
-        Func<AudioBank, ManagedSpcPlayer, InstalledSoundEffectShape> inSet)
+        SoundEffectShape shape,
+        Func<AudioBank, ManagedSpcPlayer, SoundEffectShape> inSet)
     {
         AudioBank home = context ?? AudioAssetCatalogDefinitions.Common.AudioSet;
         int[] records = [.. effect.ChannelPrograms.SelectMany(program => scans[program].Records()).Distinct()];
         AudioBank[] differing = [.. Enum.GetValues<MusicDataSet>().Select(set => AudioAssetCatalogDefinitions.BankOf(set)).Distinct()
             .Where(bank => bank != home && InstrumentsDiffer(catalog, records, home, bank) && PlaysAll(catalog, scans, effect, bank))];
-        var byBank = new Dictionary<AudioBank, InstalledSoundEffectShape>();
+        var byBank = new Dictionary<AudioBank, SoundEffectShape>();
         foreach (AudioBank bank in differing)
         {
-            InstalledSoundEffectShape played = inSet(bank, MusicTrackAnalysis.Loaded(catalog, bank));
+            SoundEffectShape played = inSet(bank, MusicTrackAnalysis.Loaded(catalog, bank));
             if (!SameShape(played, shape))
                 byBank[bank] = played;
         }
@@ -445,7 +445,7 @@ internal static partial class AudioClipExporter
         return [.. Enum.GetValues<MusicDataSet>()
             .Select(set => (Set: set, Shape: byBank.GetValueOrDefault(AudioAssetCatalogDefinitions.BankOf(set))))
             .Where(each => each.Shape is not null)
-            .Select(each => new InstalledSoundEffectSetShape(each.Set, each.Shape!))];
+            .Select(each => new SoundEffectSetShape(each.Set, each.Shape!))];
     }
 
     /// <summary>
@@ -486,10 +486,10 @@ internal static partial class AudioClipExporter
         a is null || b is null ? a is null && b is null : a.PlaysAs(b);
 
     /// <summary>Whether two shapes play the same clips the same way.</summary>
-    private static bool SameShape(InstalledSoundEffectShape a, InstalledSoundEffectShape b) => (a, b) switch
+    private static bool SameShape(SoundEffectShape a, SoundEffectShape b) => (a, b) switch
     {
-        (InstalledOneShotSoundEffect one, InstalledOneShotSoundEffect other) => one == other,
-        (InstalledLoopingSoundEffect one, InstalledLoopingSoundEffect other) => one.Layers.SequenceEqual(other.Layers),
+        (OneShotSoundEffect one, OneShotSoundEffect other) => one == other,
+        (LoopingSoundEffect one, LoopingSoundEffect other) => one.Layers.SequenceEqual(other.Layers),
         _ => false,
     };
 

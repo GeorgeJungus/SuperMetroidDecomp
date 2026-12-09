@@ -25,7 +25,7 @@ internal static partial class RoomBlockWriters
 {
     /// <summary>The writers the installed <paramref name="catalogs"/> and <paramref name="xray"/> reveal hold the blocks of.</summary>
     /// <exception cref="InvalidDataException">An installed frame or X-ray reveal has no rule that draws it.</exception>
-    internal static IReadOnlyList<RoomBlockWriter> Of(RoomObjectVisualCatalogSet catalogs, InstalledXrayReveals xray)
+    internal static IReadOnlyList<RoomBlockWriter> Of(RoomObjectVisualCatalogSet catalogs, XrayRevealBlocks xray)
     {
         Ensure.NotNull(catalogs);
         Ensure.NotNull(xray);
@@ -232,7 +232,7 @@ internal static partial class RoomBlockWriters
     /// state's terrain holds a block of its collision kind and reaction; Brinstar's own reveals only in Brinstar.
     /// </summary>
     /// <exception cref="InvalidDataException">An installed reveal has no rule that draws it.</exception>
-    private static IEnumerable<RoomBlockWriter> XrayRevealWriters(InstalledXrayReveals xray)
+    private static IEnumerable<RoomBlockWriter> XrayRevealWriters(XrayRevealBlocks xray)
     {
         foreach ((XrayRevealVisualKey key, XrayRevealVisualBlocks visual) in xray.blocks)
         {

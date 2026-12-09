@@ -46,7 +46,7 @@ internal static partial class XrayRevealExtractor
     /// </summary>
     /// <remarks>Drawable rules are grouped by collision kind and definition. Item and room-overlay level words are decoded to appearances by <see cref="RoomLevelWordCodec"/>; room coordinates are unsigned 16-pixel block positions.</remarks>
     /// <exception cref="InvalidDataException">A native rule's command differs from the compiled commands, a pointer/command is invalid, the X-ray reveals an item showing its own picture other than by its block pair's first frame, or a room overlay is empty, unterminated, or contains nonvisual words.</exception>
-    internal static InstalledXrayReveals Decode(ISnesAddressSpace bus)
+    internal static XrayRevealBlocks Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var groups = new Dictionary<XrayRevealGroupKey, List<BlockReaction?>>();
@@ -66,7 +66,7 @@ internal static partial class XrayRevealExtractor
             // Every behaviour holding the same reaction for the kind must reveal the same blocks: the reveals are keyed by
             // the reaction, not the behaviour.
             BlockReaction? reaction = behavior.ReactionUnder(type);
-            XrayRevealGroupKey? key = native is { } drawn && InstalledXrayReveals.IsDrawable(drawn.Shape, out XrayRevealCopyShape copy)
+            XrayRevealGroupKey? key = native is { } drawn && XrayRevealBlocks.IsDrawable(drawn.Shape, out XrayRevealCopyShape copy)
                 ? new XrayRevealGroupKey(type, drawn, copy)
                 : null;
             var named = new XrayRevealVisualKeyDocument(type, reaction);
@@ -105,7 +105,7 @@ internal static partial class XrayRevealExtractor
         for (int place = 0; place < TankDrawOrder.Count; place++)
             tanks.Add(TankDrawOrder[place], ItemDrawAppearance(bus, CollectibleBlockPairs.InTurn.Count + place));
         XrayRoomOverlayBlocks[] rooms = [.. XrayRoomOverlayDefinitions.All.Select(overlay => ReadRoomOverlay(bus, overlay))];
-        return new InstalledXrayReveals(mappings, new InstalledXrayOverlays(tanks, rooms));
+        return new XrayRevealBlocks(mappings, new XrayOverlays(tanks, rooms));
     }
 
     /// <summary>Walks the bank-$91 collision-kind and behaviour dispatch tables and decodes only the blocks the selected copy shape copies.</summary>
@@ -127,7 +127,7 @@ internal static partial class XrayRevealExtractor
                 XrayRevealShape command = SamusIdentityWords.XrayRevealShapes.Decode(
                     ReadWord(bus, pointer), "native X-ray reveal command");
                 // A copy command's blocks follow its word in reading order, as many as its shape copies.
-                return InstalledXrayReveals.IsDrawable(command, out XrayRevealCopyShape copy)
+                return XrayRevealBlocks.IsDrawable(command, out XrayRevealCopyShape copy)
                     ? new(command, XrayRevealVisualBlocks.ForShape(copy,
                         [.. Enumerable.Range(1, XrayRevealVisualBlocks.CountFor(copy)).Select(operand => RoomCellPicture.OfBlock(ReadWord(bus, pointer + operand * sizeof(ushort))))]))
                     : new(command, null);

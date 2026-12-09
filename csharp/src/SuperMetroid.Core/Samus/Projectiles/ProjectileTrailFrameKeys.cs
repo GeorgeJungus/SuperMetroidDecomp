@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 internal static partial class ProjectileTrailFrameKeys
 {
     /// <summary>Each ProjectileTrailFrame member's installed key.</summary>
-    internal static InstalledKeys<ProjectileTrailFrame> Installed { get; } = new(new Dictionary<ProjectileTrailFrame, string>
+    internal static WrittenKeys<ProjectileTrailFrame> Written { get; } = new(new Dictionary<ProjectileTrailFrame, string>
     {
         [ProjectileTrailFrame.IceSparkleClustered] = "IceSparkleClustered",
         [ProjectileTrailFrame.IceSparkleTwinkling] = "IceSparkleTwinkling",

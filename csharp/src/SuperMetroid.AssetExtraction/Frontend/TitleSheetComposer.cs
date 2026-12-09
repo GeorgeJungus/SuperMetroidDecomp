@@ -31,7 +31,7 @@ internal static partial class TitleSheetComposer
 
 
     /// <summary>What the title sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps) =>
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps) =>
         Sources(Ensure.NotNull(maps).TitleGraphics, maps.TitlePalette, maps.RoomPaletteFx);
 
     /// <summary>

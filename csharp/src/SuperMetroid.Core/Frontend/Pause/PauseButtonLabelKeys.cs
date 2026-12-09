@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Pause;
 internal static partial class PauseButtonLabelKeys
 {
     /// <summary>Each PauseButtonLabel member's installed key.</summary>
-    internal static InstalledKeys<PauseButtonLabel> Installed { get; } = new(new Dictionary<PauseButtonLabel, string>
+    internal static WrittenKeys<PauseButtonLabel> Written { get; } = new(new Dictionary<PauseButtonLabel, string>
     {
         [PauseButtonLabel.Map] = "Map",
         [PauseButtonLabel.Exit] = "Exit",

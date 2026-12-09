@@ -12,13 +12,13 @@ namespace SuperMetroid.AssetExtraction.Samus;
 internal static partial class ProjectileArtworkDecoder
 {
     /// <summary>The projectile presentation the sheets are composed from.</summary>
-    internal static ImportProjectileArtwork Decode(ISnesAddressSpace bus)
+    internal static DecodedProjectileArtwork Decode(ISnesAddressSpace bus)
     {
-        InstalledBeamPalettes beamPalettes = BeamPaletteExtractor.Decode(bus);
+        BeamPaletteSet beamPalettes = BeamPaletteExtractor.Decode(bus);
         HyperBeamFxColours hyperBeamFxColors = HyperBeamFxColorExtractor.Decode(bus).ToColours();
-        return new ImportProjectileArtwork(
+        return new DecodedProjectileArtwork(
             ChargeFlarePlacementExtractor.Decode(bus),
-            new InstalledGrapplePresentation(GrappleFlarePlacementExtractor.Decode(bus), GrappleSwingFrameExtractor.Decode(bus)),
+            new GrapplePresentation(GrappleFlarePlacementExtractor.Decode(bus), GrappleSwingFrameExtractor.Decode(bus)),
             ProjectileFrameBindingExtractor.Decode(bus),
             BeamTileCatalog.FromAtlases(BeamTileExtractor.Decode(bus), beamPalettes, hyperBeamFxColors),
             beamPalettes,

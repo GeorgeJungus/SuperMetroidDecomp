@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Progression;
 internal static partial class ReserveTankModeKeys
 {
     /// <summary>Each ReserveTankMode member's installed key.</summary>
-    internal static InstalledKeys<ReserveTankMode> Installed { get; } = new(new Dictionary<ReserveTankMode, string>
+    internal static WrittenKeys<ReserveTankMode> Written { get; } = new(new Dictionary<ReserveTankMode, string>
     {
         [ReserveTankMode.None] = "None",
         [ReserveTankMode.Auto] = "Auto",

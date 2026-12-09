@@ -22,7 +22,7 @@ public static partial class RoomObjectEscapeGateFrames
         new("Escape-gate", Layouts());
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -38,7 +38,7 @@ public static partial class RoomObjectEscapeGateFrames
             if (!RoomObjectDrawIdentity.TryShape(MotherBrainEscapeGateDraws.Family, draw, out RoomBlockShape? shape))
                 throw new InvalidOperationException($"Escape-gate frame {frame} has no shape.");
             layouts.Add(new(draw, RoomObjectShapeRun.Layout(draw, shape, RoomObjectShapeRun.Column(Offset16<RoomBlocks>.Zero, 4)),
-                MotherBrainEscapeGateDrawKeys.Installed.Of(frame)));
+                MotherBrainEscapeGateDrawKeys.Written.Of(frame)));
         }
         return layouts;
     }

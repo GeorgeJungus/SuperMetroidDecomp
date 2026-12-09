@@ -13,7 +13,7 @@ public static partial class SamusVisorColorExtractor
 {
     /// <summary>The visor's six colours: three as it widens, then three it cycles through.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusVisorColors Decode(ISnesAddressSpace bus) =>
+    internal static SamusVisorColors Decode(ISnesAddressSpace bus) =>
         new(CartridgeColours.RowAsShown(bus, Address(0), SamusVisorColorFormat.ColorCount));
 
     /// <summary>

@@ -1,4 +1,4 @@
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.AssetExtraction.World.RoomStates;
 using SuperMetroid.Core;
@@ -83,7 +83,7 @@ internal sealed partial class RoomBlockInventory
     /// shot's straddled read sets off there through <paramref name="straddled"/> (read once for each level the states
     /// share), and the doors into its room.
     /// </summary>
-    private static IEnumerable<InventoriedRoomState> RetailStates(RoomLevelArtworks levels, InstalledRoomLevelStreams terrain,
+    private static IEnumerable<InventoriedRoomState> RetailStates(RoomLevelArtworks levels, RoomLevelStreams terrain,
         StraddledTerrain<RoomTerrainBlock> straddled)
     {
         ILookup<RoomDefinition, DoorDefinition> entrances = RoomDoorListDefinitions.ByRoom.Values
@@ -91,12 +91,12 @@ internal sealed partial class RoomBlockInventory
             .OfType<DoorBlockExit.ThroughDoor>()
             .Select(exit => exit.Door)
             .ToLookup(door => door.DestinationRoom);
-        var straddledShots = new Dictionary<InstalledRoomLevel, IReadOnlySet<RoomTerrainReaction>>();
+        var straddledShots = new Dictionary<RoomLevel, IReadOnlySet<RoomTerrainReaction>>();
         foreach (RoomDefinition room in RetailRooms.All)
         {
             foreach (RoomStateSettings state in RoomStateLists.GetStates(room))
             {
-                InstalledRoomLevel installed = terrain.Get(state.Level);
+                RoomLevel installed = terrain.Get(state.Level);
                 if (!straddledShots.TryGetValue(installed, out IReadOnlySet<RoomTerrainReaction>? shots))
                     straddledShots.Add(installed, shots = StraddledShotReactions.Of(installed, straddled));
                 yield return InventoriedRoomState.Of(room, state, levels.Get(state.Level), installed, shots, entrances[room]);

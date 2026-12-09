@@ -145,7 +145,7 @@ internal static partial class FrontendFloorSheetComposer
     /// <paramref name="paletteFx"/>.
     /// </summary>
     /// <exception cref="InvalidDataException">The installed views or characters are shorter than the scenes load.</exception>
-    internal static ComposedSpriteSheet Ceres(ImportIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
+    internal static ComposedSpriteSheet Ceres(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
         Ceres(Ensure.NotNull(intro).FlightCharacters, intro.CeresDestructionMaps,
             intro.FlightPalette, paletteFx);
 

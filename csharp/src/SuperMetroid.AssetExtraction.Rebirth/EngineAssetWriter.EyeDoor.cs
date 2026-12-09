@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -30,7 +30,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteEyeDoorEye()
     {
-        const string directory = GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectEyeDoorVisualDirectoryName;
         const string file = "enemies/eye_door_eye.json";
         string folder = file[..file.LastIndexOf('.')];
         EyeDoorOrientation[] sides = [EyeDoorOrientation.Left, EyeDoorOrientation.Right];
@@ -69,11 +69,11 @@ public sealed partial class EngineAssetWriter
                 if (EyeDoorDraws.BlueCapFacing(each).ToString().ToLowerInvariant() != side)
                     throw new InvalidDataException($"The eye door facing {side} flashes to a blue cap that faces another way.");
                 string frame = $"{side}-closed";
-                (int capLeft, int capTop, _, _) = RoomObjects.Bounds(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, frame);
+                (int capLeft, int capTop, _, _) = RoomObjects.Bounds(AssetFamilyNames.RoomObjectBlueDoorVisualDirectoryName, frame);
                 (int eyeLeft, int eyeTop, _, _) = RoomObjects.Bounds(directory, RoomObjectEyeDoorFrames.VisualId(EyeDoorDraws.Of(each, EyeDoorObjectFrame.ClosedEye)));
                 if ((capLeft, capTop) != (eyeLeft, eyeTop))
                     throw new InvalidDataException($"The blue cap the eye door facing {side} flashes to does not start where the eye's pictures do.");
-                string named = RoomObjects.Picture(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, frame, DoorCapFolder)
+                string named = RoomObjects.Picture(AssetFamilyNames.RoomObjectBlueDoorVisualDirectoryName, frame, DoorCapFolder)
                     .Replace($"/{side}_", "/{side}_", StringComparison.Ordinal);
                 if (shared is not null && shared != named)
                     throw new InvalidDataException($"The blue cap pictures {shared} and {named} are not one picture named for each side.");

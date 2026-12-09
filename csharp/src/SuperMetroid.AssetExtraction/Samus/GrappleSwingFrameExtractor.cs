@@ -17,7 +17,7 @@ internal static partial class GrappleSwingFrameExtractor
     /// <param name="bus">Non-null cartridge source supplying one visual frame selector for each high byte of the native swing angle.</param>
     /// <exception cref="InvalidDataException">Two angles of one swing direction select different frames, or a frame is no swing direction's.</exception>
     /// <remarks>This is an orientation-art selection, not a physical body-offset table; extraction does not modify swing geometry or facing.</remarks>
-    internal static InstalledGrappleSwingFrames Decode(IImportCartridgeSource bus)
+    internal static GrappleSwingFrames Decode(IImportCartridgeSource bus)
     {
         var frames = new Dictionary<int, int>();
         for (int angle = 0; angle < CartridgeAngleCount; angle++)

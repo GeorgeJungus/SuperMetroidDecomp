@@ -16,7 +16,7 @@ public sealed partial record AudioClipManifest(
     int SampleRate,
     BeatLength InitialBeat,
     IReadOnlyList<MusicClipEntry> Music,
-    IReadOnlyList<InstalledSoundEffectClip> SoundEffects)
+    IReadOnlyList<SoundEffectClip> SoundEffects)
 {
     /// <summary>
     /// The manifest schema this build reads and writes. Version 2 (#1553) names each song by its part in its data set

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class HudIconCoverKeys
 {
     /// <summary>Each HudIconCover member's installed key.</summary>
-    internal static InstalledKeys<HudIconCover> Installed { get; } = new(new Dictionary<HudIconCover, string>
+    internal static WrittenKeys<HudIconCover> Written { get; } = new(new Dictionary<HudIconCover, string>
     {
         [HudIconCover.Template] = "Template",
         [HudIconCover.Icon] = "Icon",

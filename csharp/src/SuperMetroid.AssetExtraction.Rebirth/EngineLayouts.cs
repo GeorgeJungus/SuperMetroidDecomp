@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Assets;
@@ -37,16 +37,16 @@ internal sealed partial class EngineLayouts
 
     private readonly EngineAssetTree _tree;
     private readonly EngineSheets _sheets;
-    private readonly InstalledRoomLevelStreams _levels;
+    private readonly RoomLevelStreams _levels;
     private readonly HashSet<string> _blockTypes = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _graphicsSets = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Layout> _layouts = new(StringComparer.Ordinal);
 
     /// <summary>A layout as it is being built.</summary>
-    private sealed partial class Layout(string tileset, InstalledRoomLevel level, string placed)
+    private sealed partial class Layout(string tileset, RoomLevel level, string placed)
     {
         internal string Tileset { get; } = tileset;
-        internal InstalledRoomLevel Level { get; } = level;
+        internal RoomLevel Level { get; } = level;
 
         /// <summary>What the room's own things put into it, as text: every use of the layout must put the same.</summary>
         internal string Placed { get; } = placed;
@@ -117,11 +117,11 @@ internal sealed partial class EngineLayouts
     private readonly RoomObjectFramePictures _roomObjectFrames;
 
     /// <summary>What the X-ray scope shows each kind of block as.</summary>
-    private readonly SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals _xray;
+    private readonly SuperMetroid.Core.Samus.Abilities.Artwork.XrayRevealBlocks _xray;
 
     /// <summary>The layouts of the levels <paramref name="levels"/>, with the room objects' frames and the X-ray scope's reveals.</summary>
-    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, RoomObjectFramePictures roomObjectFrames,
-        SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals xray)
+    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, RoomLevelStreams levels, RoomObjectFramePictures roomObjectFrames,
+        SuperMetroid.Core.Samus.Abilities.Artwork.XrayRevealBlocks xray)
     {
         _tree = tree;
         _sheets = sheets;
@@ -170,7 +170,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal (RgbaPixel[] Pixels, int Width, int Height, bool[] SolidShowingNothing) RoomPixels(RoomStateSettings state)
     {
-        InstalledRoomLevel level = _levels.Get(state.Level);
+        RoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block, height = level.Size.Y * Block;
         var pixels = new RgbaPixel[width * height];
@@ -206,7 +206,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal int[] RoomRegions(RoomStateSettings state)
     {
-        InstalledRoomLevel level = _levels.Get(state.Level);
+        RoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block;
         var regions = new int[width * level.Size.Y * Block];
@@ -233,7 +233,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal bool[] RoomFront(RoomStateSettings state)
     {
-        InstalledRoomLevel level = _levels.Get(state.Level);
+        RoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block;
         var front = new bool[width * level.Size.Y * Block];
@@ -272,7 +272,7 @@ internal sealed partial class EngineLayouts
                 backgrounds.Add(state);
         }
 
-        InstallationWork.For(0, backgrounds.Count, index => WriteLevelBackground(backgrounds[index]));
+        ExtractionWork.For(0, backgrounds.Count, index => WriteLevelBackground(backgrounds[index]));
         foreach ((RoomDefinition room, RoomStateSettings state) in states)
             Build(room, state);
     }
@@ -294,7 +294,7 @@ internal sealed partial class EngineLayouts
                 ["rows"] = rows,
             };
             // Where nothing of the room is drawn the cartridge shows the first colour of the set's palette.
-            if (_sheets.BackdropOf(GameInstallationLayout.RoomBlockSheetDirectoryName, layout.Tileset) is { } backdrop)
+            if (_sheets.BackdropOf(AssetFamilyNames.RoomBlockSheetDirectoryName, layout.Tileset) is { } backdrop)
                 data["backdrop"] = backdrop;
             if (layout.Patches.Count > 0)
                 data["patches"] = layout.Patches;
@@ -464,7 +464,7 @@ internal sealed partial class EngineLayouts
     /// <exception cref="InvalidDataException">The loop's frames show for different lengths or are not the platform's own, or a block is not solid or draws nothing.</exception>
     internal IReadOnlyList<(RoomBlockShapeCell Part, IReadOnlyList<string> Pictures)> PlatformPictures(string tileset)
     {
-        const string directory = GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectElevatorPlatformVisualDirectoryName;
         IReadOnlyList<ElevatorPlatformFrame> cycle = ElevatorPlatformObjectDefinitions.Cycle;
         if (cycle.Any(frame => frame.Updates != cycle[0].Updates))
             throw new InvalidDataException("An elevator platform's pictures do not all show for as long as one another.");
@@ -496,7 +496,7 @@ internal sealed partial class EngineLayouts
     /// block an item is hidden in, the blank air where an item lies in the open or in an orb, and an elevator's
     /// platform.
     /// </summary>
-    private Dictionary<int, JsonObject> PlacedTiles(RoomDefinition room, RoomStateSettings state, InstalledRoomLevel level, string tileset, string path)
+    private Dictionary<int, JsonObject> PlacedTiles(RoomDefinition room, RoomStateSettings state, RoomLevel level, string tileset, string path)
     {
         var tiles = new Dictionary<int, JsonObject>();
         foreach (RoomObjectPlacement placement in state.ObjectPopulation.Placements.ToArray())
@@ -574,8 +574,8 @@ internal sealed partial class EngineLayouts
                     // The gate that shuts behind Samus in the first room of the escape. Placed, the old gate is drawn
                     // closed on its first update, and arriving by its door closes it through pictures that are solid
                     // every one: its blocks are solid from the room's start, and are shown closed.
-                    const string directory = GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName;
-                    string closed = SuperMetroid.AssetExtraction.Rooms.MotherBrainEscapeGateDrawKeys.Installed.Of(MotherBrainEscapeGateDraw.Closed);
+                    const string directory = AssetFamilyNames.RoomObjectEscapeGateVisualDirectoryName;
+                    string closed = SuperMetroid.AssetExtraction.Rooms.MotherBrainEscapeGateDrawKeys.Written.Of(MotherBrainEscapeGateDraw.Closed);
                     foreach (RoomBlockShapeCell part in MotherBrainEscapeGateDraws.Family.Shape(MotherBrainEscapeGateDraw.Closed).Cells)
                     {
                         if (part.Collision != RoomCollisionType.SolidBlock)
@@ -761,7 +761,7 @@ internal sealed partial class EngineLayouts
     private void Build(RoomDefinition room, RoomStateSettings state)
     {
         string path = PathOf(room, state);
-        InstalledRoomLevel level = _levels.Get(state.Level);
+        RoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         _moving = MovedIn(state);
         _heavySpikesHurt = HeavySpikeDamageIn(room, state);
@@ -808,7 +808,7 @@ internal sealed partial class EngineLayouts
                     if (capX < level.Size.X && capY < level.Size.Y)
                     {
                         capCells[capY * level.Size.X + capX] =
-                            FrameBlock(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
+                            FrameBlock(AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
                             ?? throw new InvalidDataException($"The open doorway of a door on the {side} draws nothing {across * part} across and {down * part} down.");
                     }
                 }
@@ -866,7 +866,7 @@ internal sealed partial class EngineLayouts
     /// there, where a beam breaks it: the terrain straddling that block and the next in the room's reading order, with
     /// the behaviour of the block the read starts in. The game strikes them as the scan reaches them (#4123).
     /// </summary>
-    private void HalfwayReads(RoomDefinition room, InstalledRoomLevel level, Layout layout)
+    private void HalfwayReads(RoomDefinition room, RoomLevel level, Layout layout)
     {
         int width = level.Size.X, cells = width * level.Size.Y, rows = Math.Min(level.Size.Y, layout.Rows.Count);
         foreach (int cell in HalfwayReached(width, rows).Order())
@@ -921,7 +921,7 @@ internal sealed partial class EngineLayouts
     /// whose mouth the plants themselves reach across. Anything else would be a hole in the room.
     /// </summary>
     /// <exception cref="InvalidDataException">The cell stands for a block it is not covered by, or its links leave the level or never end.</exception>
-    private void RequireNoHoleAt(InstalledRoomLevel level, RoomDefinition room, int x, int y, string path)
+    private void RequireNoHoleAt(RoomLevel level, RoomDefinition room, int x, int y, string path)
     {
         if (Continued(level, room, x, y, path) is not { } into)
             return;
@@ -943,7 +943,7 @@ internal sealed partial class EngineLayouts
     /// where its links end in nothing.
     /// </summary>
     /// <exception cref="InvalidDataException">Its links leave the level or never end.</exception>
-    private static (int Column, int Row)? Continued(InstalledRoomLevel level, RoomDefinition room, int x, int y, string path)
+    private static (int Column, int Row)? Continued(RoomLevel level, RoomDefinition room, int x, int y, string path)
     {
         int width = level.Size.X, cells = width * level.Size.Y;
         int at = y * width + x;
@@ -1333,7 +1333,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     /// <exception cref="InvalidDataException">Its doorway draws nothing.</exception>
     private void PutDoorway(
-        Dictionary<int, JsonObject> tiles, RoomDefinition room, InstalledRoomLevel level, string tileset, Position16<RoomBlocks> block,
+        Dictionary<int, JsonObject> tiles, RoomDefinition room, RoomLevel level, string tileset, Position16<RoomBlocks> block,
         ColoredDoorOrientation way, string path)
     {
         // A door placed where the level has a blue door's cap stands on blocks every layout already leaves as the doorway.
@@ -1362,7 +1362,7 @@ internal sealed partial class EngineLayouts
             if (x >= level.Size.X || y >= level.Size.Y)
                 continue;
             (int Block, BlockMirroring Mirroring) doorway =
-                FrameBlock(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
+                FrameBlock(AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
                 ?? throw new InvalidDataException($"The open doorway of a door on the {side} draws nothing {across * part} across and {down * part} down.");
             int cell = y * level.Size.X + x;
             string? shown = Picture(tileset, doorway.Block, doorway.Mirroring);

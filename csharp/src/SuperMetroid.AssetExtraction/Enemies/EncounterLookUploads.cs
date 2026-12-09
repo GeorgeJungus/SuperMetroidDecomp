@@ -265,7 +265,7 @@ internal static partial class EncounterLookUploads
 
     /// <summary>What each of <paramref name="encounter"/>'s looks copies, resolved against <paramref name="installed"/>: nothing for the room's load.</summary>
     /// <exception cref="InvalidDataException">The installed artwork lacks a look's characters.</exception>
-    internal static EncounterLookSteps Steps(ComposedEncounter encounter, IInstalledEncounterArtwork installed)
+    internal static EncounterLookSteps Steps(ComposedEncounter encounter, IEncounterArtwork installed)
     {
         Ensure.NotNull(installed);
         return new(encounter, [new EncounterLookStep(ComposedLook.Loaded(encounter), []),
@@ -273,7 +273,7 @@ internal static partial class EncounterLookUploads
     }
 
     /// <summary>What Torizo artwork look <paramref name="look"/> copies, in the order its copies land, each where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload[] Torizo(TorizoArtworkLook look, IInstalledBossSpriteCharacterArtwork installed)
+    private static EncounterArtworkUpload[] Torizo(TorizoArtworkLook look, IBossSpriteCharacterArtwork installed)
     {
         TorizoSwapArtwork artwork = installed.BossTiles.TorizoSwaps;
         return [.. TorizoLookUploadDefinitions.Uploads[look].Select(upload => new EncounterArtworkUpload(upload.FirstCharacter,
@@ -281,12 +281,12 @@ internal static partial class EncounterLookUploads
     }
 
     /// <summary>Escape timer page <paramref name="page"/>, where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload Timer(EscapeTimerTilePage page, IInstalledArtworkContent installed) =>
+    private static EncounterArtworkUpload Timer(EscapeTimerTilePage page, IArtworkContent installed) =>
         new(EscapeTimerTilePageTransfers.FirstCharacterOf(page),
             Whole(installed.Resolve(EscapeTimerTilePages.AssetOf(page)), EscapeTimerTilePageTransfers.ByteCountOf(page), $"escape timer page {page}"));
 
     /// <summary>Ceres warning page <paramref name="page"/>, where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload Warning(int page, IInstalledAreaSpriteCharacterArtwork installed) =>
+    private static EncounterArtworkUpload Warning(int page, IAreaSpriteCharacterArtwork installed) =>
         new(CeresWarningGlyphDefinitions.WarningFirstCharacter + CeresWarningTextPages.ByteOffset(page) / SpriteCharacterTableLayout.CharacterByteCount,
             installed.AreaTiles.CeresEscapeTiles
                 .TryResolve(CeresEscapeTileArtworkDefinitions.WarningText, CeresWarningTextPages.ByteOffset(page), CeresWarningTextPages.ByteCount(page),
@@ -296,7 +296,7 @@ internal static partial class EncounterLookUploads
 
     /// <summary>Every page of Mother Brain's <paramref name="sheet"/>, in order, each where the cartridge copies it.</summary>
     /// <exception cref="InvalidDataException">The installed artwork lacks the sheet.</exception>
-    private static IReadOnlyList<EncounterArtworkUpload> MotherBrainPages(MotherBrainSpriteSheet sheet, IInstalledEncounterArtwork installed)
+    private static IReadOnlyList<EncounterArtworkUpload> MotherBrainPages(MotherBrainSpriteSheet sheet, IEncounterArtwork installed)
     {
         switch (sheet)
         {
@@ -338,7 +338,7 @@ internal static partial class EncounterLookUploads
     /// <summary>One of an encounter's looks after its room's load, with what it copies.</summary>
     /// <param name="Look">The look.</param>
     /// <param name="Copies">What the look copies, in the order its copies land, resolved against the installed artwork.</param>
-    private readonly partial record struct AuthoredLook(ComposedLook Look, Func<IInstalledEncounterArtwork, IReadOnlyList<EncounterArtworkUpload>> Copies);
+    private readonly partial record struct AuthoredLook(ComposedLook Look, Func<IEncounterArtwork, IReadOnlyList<EncounterArtworkUpload>> Copies);
 
     /// <summary>One of Mother Brain's looks after her room's load.</summary>
     /// <param name="Look">The look.</param>

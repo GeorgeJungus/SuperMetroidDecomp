@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 internal static partial class SamusProjectileDirectionKeys
 {
     /// <summary>Each SamusProjectileDirection member's installed key.</summary>
-    internal static InstalledKeys<SamusProjectileDirection> Installed { get; } = new(new Dictionary<SamusProjectileDirection, string>
+    internal static WrittenKeys<SamusProjectileDirection> Written { get; } = new(new Dictionary<SamusProjectileDirection, string>
     {
         [SamusProjectileDirection.UpFacingRight] = "UpFacingRight",
         [SamusProjectileDirection.UpRight] = "UpRight",

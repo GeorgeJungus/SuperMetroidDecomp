@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Map;
 internal static partial class MapCellKindKeys
 {
     /// <summary>Each MapCellKind member's installed key.</summary>
-    internal static InstalledKeys<MapCellKind> Installed { get; } = new(new Dictionary<MapCellKind, string>
+    internal static WrittenKeys<MapCellKind> Written { get; } = new(new Dictionary<MapCellKind, string>
     {
         [MapCellKind.Empty] = "Empty",
         [MapCellKind.Room] = "Room",

@@ -24,7 +24,7 @@ public readonly partial record struct EncounterLook(EncounterArtwork Encounter, 
     public static string PictureName(string frame, IEnumerable<EncounterLook> shown)
     {
         ArgumentException.ThrowIfNullOrEmpty(frame);
-        return frame + string.Concat(Ensure.NotNull(shown).Select(look => $"|{EncounterArtworkKeys.Installed.Of(look.Encounter)}={look.Name}"));
+        return frame + string.Concat(Ensure.NotNull(shown).Select(look => $"|{EncounterArtworkKeys.Written.Of(look.Encounter)}={look.Name}"));
     }
 
     /// <summary>Names the look for diagnostics.</summary>

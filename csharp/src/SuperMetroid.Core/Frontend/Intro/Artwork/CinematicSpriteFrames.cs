@@ -5,5 +5,5 @@ internal static partial class CinematicSpriteFrames
 {
     /// <summary>The sheet's frame for <paramref name="family"/>'s composition of <paramref name="pose"/>.</summary>
     internal static string FrameName(CinematicSpriteFamily family, CinematicSpritePose pose) =>
-        $"{CinematicSpriteFamilyKeys.Installed.Of(family)}.{CinematicSpritePoseKeys.Installed.Of(pose)}";
+        $"{CinematicSpriteFamilyKeys.Written.Of(family)}.{CinematicSpritePoseKeys.Written.Of(pose)}";
 }

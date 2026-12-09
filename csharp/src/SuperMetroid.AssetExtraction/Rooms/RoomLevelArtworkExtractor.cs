@@ -70,7 +70,7 @@ public static partial class RoomLevelArtworkExtractor
     private static RoomLevelArtwork Decode(ISnesAddressSpace bus, RoomLevelId level, int widthInBlocks)
     {
         byte[] stream = RomDataReader.Decompress(bus, RoomLevelSourceDefinitions.Addresses[level]);
-        InstalledRoomLevel decoded = RoomLevelStreamDecoder.Decode(level, stream, widthInBlocks, RetailLevelAreas[level]);
+        RoomLevel decoded = RoomLevelStreamDecoder.Decode(level, stream, widthInBlocks, RetailLevelAreas[level]);
         return new RoomLevelArtwork(level, new Extent16<RoomBlocks>(checked((ushort)widthInBlocks), checked((ushort)decoded.Size.Y)),
             [.. decoded.Foreground.Select(block => block.Appearance)], [.. decoded.Background]);
     }

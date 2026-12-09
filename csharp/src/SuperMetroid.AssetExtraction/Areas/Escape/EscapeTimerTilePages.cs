@@ -6,17 +6,17 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 public static partial class EscapeTimerTilePages
 {
     /// <summary>The typed tile asset installed for the page.</summary>
-    public static InstalledArtworkId AssetOf(EscapeTimerTilePage page) => page switch
+    public static ArtworkId AssetOf(EscapeTimerTilePage page) => page switch
     {
-        EscapeTimerTilePage.First => InstalledArtworkId.EscapeTimerFirstTiles,
-        EscapeTimerTilePage.Second => InstalledArtworkId.EscapeTimerSecondTiles,
+        EscapeTimerTilePage.First => ArtworkId.EscapeTimerFirstTiles,
+        EscapeTimerTilePage.Second => ArtworkId.EscapeTimerSecondTiles,
         _ => throw new InvalidOperationException($"Undefined {nameof(EscapeTimerTilePage)} {page}."),
     };
 
     /// <summary>Each timer page, by the typed tile asset installed for it.</summary>
-    private static readonly Dictionary<InstalledArtworkId, EscapeTimerTilePage> PagesByAsset =
+    private static readonly Dictionary<ArtworkId, EscapeTimerTilePage> PagesByAsset =
         Enum.GetValues<EscapeTimerTilePage>().ToDictionary(AssetOf);
 
     /// <summary>The timer page <paramref name="asset"/> is installed for, when it is one.</summary>
-    public static bool TryPageOf(InstalledArtworkId asset, out EscapeTimerTilePage page) => PagesByAsset.TryGetValue(asset, out page);
+    public static bool TryPageOf(ArtworkId asset, out EscapeTimerTilePage page) => PagesByAsset.TryGetValue(asset, out page);
 }

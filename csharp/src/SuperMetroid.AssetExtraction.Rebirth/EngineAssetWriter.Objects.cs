@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Audio;
@@ -32,7 +32,7 @@ public sealed partial class EngineAssetWriter
         var named = new List<string>();
         foreach (string enemy in enemies)
             named.Add(_sheets.EnemySheet(enemy));
-        return _sheets.Cut(_tree, GameInstallationLayout.EnemySheetDirectoryName, folder, [.. named]);
+        return _sheets.Cut(_tree, AssetFamilyNames.EnemySheetDirectoryName, folder, [.. named]);
     }
 
     /// <summary>
@@ -47,7 +47,7 @@ public sealed partial class EngineAssetWriter
     private JsonObject EnemySheetSwaps(string sheet, string shade)
     {
         static string Written(int colour) => colour.ToString("x6", System.Globalization.CultureInfo.InvariantCulture);
-        IReadOnlyList<ShadeSwap> swaps = _sheets.ShadeSwaps(GameInstallationLayout.EnemySheetDirectoryName, sheet, shade);
+        IReadOnlyList<ShadeSwap> swaps = _sheets.ShadeSwaps(AssetFamilyNames.EnemySheetDirectoryName, sheet, shade);
         if (swaps.Count > MostSwapsShown)
             throw new InvalidDataException($"The shade {shade} changes {swaps.Count} colours of {sheet}; a thing shows at most {MostSwapsShown} changed at once.");
         var written = new JsonObject();
@@ -94,7 +94,7 @@ public sealed partial class EngineAssetWriter
     private void WriteObjects()
     {
         // The elevator's pad blinks whether it is at rest or carrying her.
-        EngineSheetPictures pad = EnemyPictures("objects/elevator", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Elevator));
+        EngineSheetPictures pad = EnemyPictures("objects/elevator", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Elevator));
         new EngineObjectFile(_tree, "objects/elevator.json", "Elevator")
             .PictureOffset(pad)
             .Timeline("rest", EngineTimelines.Of(
@@ -112,7 +112,7 @@ public sealed partial class EngineAssetWriter
     {
         const string folder = "objects/gunship";
         EngineSheetPictures pictures = EnemyPictures(
-            folder, EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.ShipTop), EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.ShipBottomEntrance));
+            folder, EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.ShipTop), EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.ShipBottomEntrance));
         string Pad(string name, GunshipSegment segment)
         {
             string file = $"{folder}/{name}.json";
@@ -134,7 +134,7 @@ public sealed partial class EngineAssetWriter
             string file = $"{folder}/dust_{EngineSheets.FileName(cloud.Animation.ToString())}.json";
             IEnumerable<string> frames = lead.Concat(cycle ?? []).Select(beat => beat.ShownFrame).Where(frame => frame.HasValue)
                 .Select(frame => EnemySheetDefinitions.ProjectileFrameName(frame!.Value));
-            EngineSheetPictures clouds = _sheets.CutSpawned(_tree, file[..file.LastIndexOf('.')], EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.ShipTop), frames);
+            EngineSheetPictures clouds = _sheets.CutSpawned(_tree, file[..file.LastIndexOf('.')], EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.ShipTop), frames);
             JsonObject timeline = EngineTimelines.Of(lead, cycle, frame => clouds.Of(EnemySheetDefinitions.ProjectileFrameName(frame)), static (GunshipDustCue _) => null);
             timeline["offset"] = new JsonObject { ["x"] = clouds.OffsetX, ["y"] = clouds.OffsetY };
             _tree.WriteData(file, timeline);
@@ -145,11 +145,11 @@ public sealed partial class EngineAssetWriter
         string glow = $"{folder}/glow.json";
         IReadOnlyList<string> glowSheets =
         [
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.ShipTop)),
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.ShipBottomEntrance)),
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.ShipTop)),
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.ShipBottomEntrance)),
         ];
         JsonObject glowing = ColourSteps(GunshipLightDefinitions.Glow, shade => ShadeChange(
-            shade, GameInstallationLayout.EnemySheetDirectoryName, new Dictionary<string, IReadOnlyList<string>> { [folder] = glowSheets }));
+            shade, AssetFamilyNames.EnemySheetDirectoryName, new Dictionary<string, IReadOnlyList<string>> { [folder] = glowSheets }));
         // Its band of lights pulses black to red, as the owner sees the cartridge's (2026-11-30): its reds lean to pink by
         // their blue, which is mostly taken out (the experiment of #3999).
         foreach (JsonNode? step in glowing["steps"]!.AsArray())
@@ -197,10 +197,10 @@ public sealed partial class EngineAssetWriter
     private void WriteMorphBallEye()
     {
         const string folder = "objects/morph_ball_eye";
-        string eye = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MorphBallEye);
+        string eye = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.MorphBallEye);
         IReadOnlyList<EngineEnemyLook> drawnIn = _sheets.EnemyLooks(eye);
         string firstSet = $"{folder}_{drawnIn[0].Word}";
-        EngineSheetPictures pictures = _sheets.Cut(_tree, GameInstallationLayout.EnemySheetDirectoryName, firstSet, drawnIn[0].Sheet);
+        EngineSheetPictures pictures = _sheets.Cut(_tree, AssetFamilyNames.EnemySheetDirectoryName, firstSet, drawnIn[0].Sheet);
         CutLooks(folder, eye, drawnIn, pictures);
         string Shown(EnemyFrameId frame)
         {
@@ -235,7 +235,7 @@ public sealed partial class EngineAssetWriter
         // Where its look shares the face blocks' colours, as the Morph Ball rooms' look does, the cartridge's eye changes
         // with their glow; here it glows by a glow of its own, counted as theirs is, for the looks whose sheets have the
         // glow's shades. Another look is named by none of its levels and shows no change.
-        const string glowFamily = GameInstallationLayout.EnemySheetDirectoryName;
+        const string glowFamily = AssetFamilyNames.EnemySheetDirectoryName;
         var glow = new JsonArray();
         foreach (FaceBlockGlowLevel level in FaceBlockGlowAnimations.Cycle)
         {
@@ -309,12 +309,12 @@ public sealed partial class EngineAssetWriter
                 .Timeline("closing", FramesTimeline(pictures, closing, loops: false));
         }
 
-        EngineSheetPictures door = EnemyPictures("objects/ceres_door", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresDoor));
+        EngineSheetPictures door = EnemyPictures("objects/ceres_door", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresDoor));
         foreach (HorizontalDirection facing in new[] { HorizontalDirection.Left, HorizontalDirection.Right })
             Door($"objects/ceres_door_{EngineNames.Side(facing)}.json", door, facing).Write();
 
         // The door of Ridley's room faces right. Held shut, it first shows itself sliding shut and then stays so.
-        EngineSheetPictures ridleys = EnemyPictures("objects/ceres_ridley_room_door", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresRidleyRoomDoor));
+        EngineSheetPictures ridleys = EnemyPictures("objects/ceres_ridley_room_door", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresRidleyRoomDoor));
         List<(EnemyFrameId Frame, int Updates)> sealing =
             FramesOf(CeresDoorAnimations.Segments(HorizontalDirection.Right).Beats(CeresDoorSegment.RidleyRoomDoor));
         if (sealing.Count == 0)
@@ -327,7 +327,7 @@ public sealed partial class EngineAssetWriter
             .Write();
 
         // The blocked way to the elevator, which the station's self-destruct blows apart.
-        EngineSheetPictures blocked = EnemyPictures("objects/ceres_elevator_door", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresElevatorDoor));
+        EngineSheetPictures blocked = EnemyPictures("objects/ceres_elevator_door", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresElevatorDoor));
         new EngineObjectFile(_tree, "objects/ceres_elevator_door.json", "CeresElevatorDoor")
             .PictureOffset(blocked)
             .Value("blocked", PictureOf(blocked, EnemyFrameId.CeresElevatorDoorBlocked))
@@ -342,13 +342,13 @@ public sealed partial class EngineAssetWriter
         // doors are shown it where they are drawn.
         var doorSheets = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
         {
-            ["objects/ceres_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresDoor))],
-            ["objects/ceres_ridley_room_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresRidleyRoomDoor))],
-            ["objects/ceres_elevator_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CeresElevatorDoor))],
+            ["objects/ceres_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresDoor))],
+            ["objects/ceres_ridley_room_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresRidleyRoomDoor))],
+            ["objects/ceres_elevator_door"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CeresElevatorDoor))],
         };
         _tree.WriteData("objects/ceres_doors_escaping.json", new JsonObject
         {
-            ["colours"] = ShadeChange(SuperMetroid.Core.Areas.Ceres.Artwork.CeresDoorShades.Escaping.Key, GameInstallationLayout.EnemySheetDirectoryName, doorSheets),
+            ["colours"] = ShadeChange(SuperMetroid.Core.Areas.Ceres.Artwork.CeresDoorShades.Escaping.Key, AssetFamilyNames.EnemySheetDirectoryName, doorSheets),
         });
     }
 
@@ -358,7 +358,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteCeresSteam()
     {
-        EngineSheetPictures pictures = EnemyPictures("objects/ceres_steam", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.SteamVent));
+        EngineSheetPictures pictures = EnemyPictures("objects/ceres_steam", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.SteamVent));
         RoomEnemyDefinition definition = RoomEnemyDefinitionCatalog.ById[EnemyDefinitionId.SteamVent];
         foreach ((string name, CeresSteamWay way) in new[]
                  {

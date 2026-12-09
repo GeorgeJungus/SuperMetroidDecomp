@@ -307,7 +307,7 @@ internal static partial class RoomBlockUploads
 
     /// <summary>The HUD's characters as gameplay setup uploads them, before any room loads.</summary>
     internal static BgCharacterUpload HudCharacters(RoomBlockSheetInputs inputs) =>
-        new(BgArtworkIdentity.Asset(InstalledArtworkId.StandardHudTiles), BgCharacterSet.Layer3, 0, Ensure.NotNull(inputs).Hud.Bytes[..HudTileAtlasFormat.CharacterByteCount]);
+        new(BgArtworkIdentity.Asset(ArtworkId.StandardHudTiles), BgCharacterSet.Layer3, 0, Ensure.NotNull(inputs).Hud.Bytes[..HudTileAtlasFormat.CharacterByteCount]);
 
     /// <summary>The room effects <paramref name="state"/>'s rooms show on the effect overlay.</summary>
     internal static IEnumerable<RoomFxType> EffectsIn(RoomStateSettings state) =>

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Pause;
 internal static partial class PauseEquipmentLabelStateKeys
 {
     /// <summary>Each PauseEquipmentLabelState member's installed key.</summary>
-    internal static InstalledKeys<PauseEquipmentLabelState> Installed { get; } = new(new Dictionary<PauseEquipmentLabelState, string>
+    internal static WrittenKeys<PauseEquipmentLabelState> Written { get; } = new(new Dictionary<PauseEquipmentLabelState, string>
     {
         [PauseEquipmentLabelState.Blank] = "Blank",
         [PauseEquipmentLabelState.Enabled] = "Enabled",

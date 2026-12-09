@@ -31,7 +31,7 @@ internal static partial class MapSpriteSheetComposer
     private const int SpriteColours = 128;
 
     /// <summary>What the map sprite sheet composes from the map sprites of <paramref name="maps"/>, coloured with its menus.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps)
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         MapSpriteArtwork artwork = maps.Sprites;

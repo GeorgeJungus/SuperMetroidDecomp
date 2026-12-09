@@ -11,6 +11,6 @@ public static partial class HyperBeamFxColorExtractor
 {
     /// <summary>The ten eight-colour payloads of Hyper Beam palette-FX program $8D:D900, without its duration and terminator words.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledHyperBeamFxColors Decode(ISnesAddressSpace bus) =>
+    internal static HyperBeamFxColorSet Decode(ISnesAddressSpace bus) =>
         new(PaletteFxColorExtraction.ReadFrames(Ensure.NotNull(bus), HyperBeamPaletteFxColorDefinitions.ColorFrames));
 }

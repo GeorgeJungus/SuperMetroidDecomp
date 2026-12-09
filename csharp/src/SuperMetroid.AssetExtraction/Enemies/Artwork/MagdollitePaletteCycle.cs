@@ -10,11 +10,11 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 public sealed partial class MagdollitePaletteCycle
 {
     /// <summary>The installed frames.</summary>
-    private readonly InstalledColourRows frames;
+    private readonly ColourRows frames;
 
     /// <summary>Keeps the complete installed frames.</summary>
     /// <param name="frames">Each frame's four glow colors.</param>
-    internal MagdollitePaletteCycle(InstalledColourRows frames) => this.frames = frames;
+    internal MagdollitePaletteCycle(ColourRows frames) => this.frames = frames;
 
     /// <summary>Returns one installed glow color.</summary>
     /// <param name="frame">Zero-based palette-cycle frame 0..3, not an elapsed-update count.</param>

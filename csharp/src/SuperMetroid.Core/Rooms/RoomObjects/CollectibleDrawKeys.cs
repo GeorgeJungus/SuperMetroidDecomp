@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 internal static partial class CollectibleDrawKeys
 {
     /// <summary>Each CollectibleDraw member's installed key.</summary>
-    internal static InstalledKeys<CollectibleDraw> Installed { get; } = new(new Dictionary<CollectibleDraw, string>
+    internal static WrittenKeys<CollectibleDraw> Written { get; } = new(new Dictionary<CollectibleDraw, string>
     {
         [CollectibleDraw.Empty] = "Empty",
         [CollectibleDraw.ChozoOrbDim] = "ChozoOrbDim",

@@ -34,7 +34,7 @@ internal static partial class IntroSpriteSheetComposer
     private static readonly CinematicSpriteFamily[] CeresDestructionFamilies = [CinematicSpriteFamily.CeresFlight, CinematicSpriteFamily.CeresDestruction];
 
     /// <summary>The intro's cinematic families' compositions.</summary>
-    private static IEnumerable<ICinematicSpriteFrames> Families(ImportIntroCinematicArtwork intro) => IntroFamilies.Select(intro.SpritesOf);
+    private static IEnumerable<ICinematicSpriteFrames> Families(DecodedIntroCinematicArtwork intro) => IntroFamilies.Select(intro.SpritesOf);
 
     /// <summary>
     /// The Ceres scene's poses as the Zebes reveal draws them (#1513): the reveal clears the station's actors as it loads its
@@ -86,7 +86,7 @@ internal static partial class IntroSpriteSheetComposer
     }
 
     /// <summary>Each family's compositions of the poses <paramref name="scenePoses"/> keeps for the scene, from <paramref name="intro"/>.</summary>
-    private static ICinematicSpriteFrames[] SceneFamilies(ImportIntroCinematicArtwork intro, List<ScenePoses> scenePoses) =>
+    private static ICinematicSpriteFrames[] SceneFamilies(DecodedIntroCinematicArtwork intro, List<ScenePoses> scenePoses) =>
         [.. scenePoses.Select(entry => CinematicShownFrames.Of(intro.SpritesOf(entry.Family), entry.Poses, _ => true))];
 
     /// <summary>The poses one family composes for one scene.</summary>
@@ -95,7 +95,7 @@ internal static partial class IntroSpriteSheetComposer
     internal sealed partial record ScenePoses(CinematicSpriteFamily Family, HashSet<CinematicSpritePose> Poses);
 
     /// <summary>What the intro sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportIntroCinematicArtwork intro)
+    internal static SpriteSheetSources Sources(DecodedIntroCinematicArtwork intro)
     {
         Ensure.NotNull(intro);
         return Sources(Families(intro), intro);
@@ -107,7 +107,7 @@ internal static partial class IntroSpriteSheetComposer
     /// sheet pictures every frame in its own colours.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A family is not one the opening draws.</exception>
-    internal static SpriteSheetSources Sources(IEnumerable<ICinematicSpriteFrames> families, ImportIntroCinematicArtwork intro)
+    internal static SpriteSheetSources Sources(IEnumerable<ICinematicSpriteFrames> families, DecodedIntroCinematicArtwork intro)
     {
         Ensure.NotNull(intro);
         // The intro's actors draw in each colouring and cross-fade level as shades of the sheet (#1512).
@@ -135,7 +135,7 @@ internal static partial class IntroSpriteSheetComposer
     /// scene's destruction and shared Ceres flight families, over the OBJ characters the station's scene loads, coloured
     /// as the scene loads the flight's palette (#1513).
     /// </summary>
-    internal static SpriteSheetSources CeresDestructionSources(ImportIntroCinematicArtwork intro) =>
+    internal static SpriteSheetSources CeresDestructionSources(DecodedIntroCinematicArtwork intro) =>
         DestructionSources(intro, SceneFamilies(Ensure.NotNull(intro), DestructionScenePoses()), CeresSceneActors.Destruction(),
             CeresDestructionObjectPage.Characters(intro, zebesRevealed: false), []);
 
@@ -145,7 +145,7 @@ internal static partial class IntroSpriteSheetComposer
     /// <paramref name="paletteFx"/> (#1733).
     /// </summary>
     /// <exception cref="InvalidDataException">A caption fade record has no installed colour.</exception>
-    internal static SpriteSheetSources ZebesRevealSources(ImportIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
+    internal static SpriteSheetSources ZebesRevealSources(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
         DestructionSources(intro, SceneFamilies(Ensure.NotNull(intro), ZebesRevealPoses()), CeresSceneActors.ZebesReveal(),
             CeresDestructionObjectPage.Characters(intro, zebesRevealed: true), CeresSheetInks.ZebesTitleFadeShades(Ensure.NotNull(paletteFx)));
 
@@ -154,7 +154,7 @@ internal static partial class IntroSpriteSheetComposer
     /// colouring <paramref name="colourings"/> names for it, with <paramref name="effects"/>, the shades of the colour effects
     /// the scene's actors show.
     /// </summary>
-    private static SpriteSheetSources DestructionSources(ImportIntroCinematicArtwork intro, IEnumerable<ICinematicSpriteFrames> families,
+    private static SpriteSheetSources DestructionSources(DecodedIntroCinematicArtwork intro, IEnumerable<ICinematicSpriteFrames> families,
         Dictionary<CinematicSpritePose, CeresSpriteColouring> colourings, byte[] characters, IReadOnlyList<SheetShade> effects)
     {
         SpriteArtwork page = CeresDestructionObjectPage.Of(characters);

@@ -11,15 +11,15 @@ namespace SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
 public sealed partial class SporeSpawnColorCatalog
 {
     /// <summary>The installed spore colours.</summary>
-    private readonly InstalledColourRows spores;
+    private readonly ColourRows spores;
     /// <summary>The installed health bands.</summary>
-    private readonly InstalledKeyedColourRows<SporeSpawnHealthBand> health;
+    private readonly KeyedColourRows<SporeSpawnHealthBand> health;
     /// <summary>The installed sprite-death phases.</summary>
-    private readonly InstalledColourRows deathSprite;
+    private readonly ColourRows deathSprite;
     /// <summary>The installed level-graphics death phases.</summary>
-    private readonly InstalledColourRows deathLevel;
+    private readonly ColourRows deathLevel;
     /// <summary>The installed background death phases.</summary>
-    private readonly InstalledColourRows deathBackground;
+    private readonly ColourRows deathBackground;
 
     /// <summary>Keeps every complete installed colour set.</summary>
     /// <param name="spores">The spores' <see cref="SporeSpawnColorFormat.ColorsPerFrame"/> colours.</param>
@@ -31,14 +31,14 @@ public sealed partial class SporeSpawnColorCatalog
     internal SporeSpawnColorCatalog(RgbColor[] spores, IReadOnlyDictionary<SporeSpawnHealthBand, RgbColor[]> health, RgbColor[][] deathSprite, RgbColor[][] deathLevel,
         RgbColor[][] deathBackground)
     {
-        this.spores = new InstalledColourRows(spores, SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn spores");
-        this.health = new InstalledKeyedColourRows<SporeSpawnHealthBand>(health, SporeSpawnHealthBandDefinitions.HighestFirst,
+        this.spores = new ColourRows(spores, SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn spores");
+        this.health = new KeyedColourRows<SporeSpawnHealthBand>(health, SporeSpawnHealthBandDefinitions.HighestFirst,
             SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn health band");
-        this.deathSprite = new InstalledColourRows(deathSprite, SporeSpawnColorFormat.DeathSpriteFrameCount,
+        this.deathSprite = new ColourRows(deathSprite, SporeSpawnColorFormat.DeathSpriteFrameCount,
             SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn death sprite");
-        this.deathLevel = new InstalledColourRows(deathLevel, SporeSpawnColorFormat.DeathSceneFrameCount,
+        this.deathLevel = new ColourRows(deathLevel, SporeSpawnColorFormat.DeathSceneFrameCount,
             SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn death level");
-        this.deathBackground = new InstalledColourRows(deathBackground, SporeSpawnColorFormat.DeathSceneFrameCount,
+        this.deathBackground = new ColourRows(deathBackground, SporeSpawnColorFormat.DeathSceneFrameCount,
             SporeSpawnColorFormat.ColorsPerFrame, "Spore Spawn death background");
     }
 

@@ -40,11 +40,11 @@ public static partial class RoomObjectTourianAccessFrames
             : VisualId(RoomObjectDrawIdentity.FrameOf<TourianAccessDraw>(draw, "Tourian access"));
 
     /// <summary>Names the empty row or the six-row clear frame for visual files.</summary>
-    internal static string VisualId(TourianAccessDraw draw) => TourianAccessDrawKeys.Installed.Of(draw);
+    internal static string VisualId(TourianAccessDraw draw) => TourianAccessDrawKeys.Written.Of(draw);
 
     /// <summary>Names a drawn stage of a row's crumble for visual files (#2291): the crumble's word, then the stage's key.</summary>
     private static string CrumbleVisualId(BlockBreakupStage stage) =>
-        TourianAccessObjectDrawDefinitions.CrumbleShapes.ContainsKey(stage) ? "crumble-" + BlockBreakupStageKeys.Installed.Of(stage)
+        TourianAccessObjectDrawDefinitions.CrumbleShapes.ContainsKey(stage) ? "crumble-" + BlockBreakupStageKeys.Written.Of(stage)
             : throw new InvalidOperationException($"A Tourian access row's crumble draws no stage {stage}.");
 
     /// <summary>The draw list of a Tourian access draw: its block shape written one four-block row at a time, top row first (#1862).</summary>

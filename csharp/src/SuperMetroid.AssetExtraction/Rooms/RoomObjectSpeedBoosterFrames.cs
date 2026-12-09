@@ -12,7 +12,7 @@ public static partial class RoomObjectSpeedBoosterFrames
         RoomObjectFrameExtractor.DrawFamily("Speed Booster", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The artwork identity of the bomb reveal of one Speed Booster block.</summary>

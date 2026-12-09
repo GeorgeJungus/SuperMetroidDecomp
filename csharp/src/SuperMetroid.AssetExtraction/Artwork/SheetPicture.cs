@@ -131,7 +131,7 @@ internal sealed partial class SheetPicture
                 writer.Write(colour.B);
                 writer.Write(colour.A);
                 int ink = inks[pixel].PlaceIn(SpriteImageColours.Sprite);
-                ComposedPixelKind kind = InstalledSheetConversion.KindOf(SpriteImageColours.Sprite, ink);
+                ComposedPixelKind kind = SheetConversion.KindOf(SpriteImageColours.Sprite, ink);
                 if (kind == ComposedPixelKind.Transparent)
                 {
                     writer.Write("transparent");

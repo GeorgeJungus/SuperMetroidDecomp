@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class BlockBreakupStageKeys
 {
     /// <summary>Each BlockBreakupStage member's installed key.</summary>
-    internal static InstalledKeys<BlockBreakupStage> Installed { get; } = new(new Dictionary<BlockBreakupStage, string>
+    internal static WrittenKeys<BlockBreakupStage> Written { get; } = new(new Dictionary<BlockBreakupStage, string>
     {
         [BlockBreakupStage.Rock] = "rock",
         [BlockBreakupStage.Pieces] = "pieces",

@@ -13,7 +13,7 @@ internal static partial class ProjectileFrameBindingExtractor
     /// <remarks>Record durations, collision radii, and instruction control flow stay in code.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A timed record selects a spritemap outside the compiled visual catalog or binding validation fails.</exception>
-    internal static InstalledProjectileFrameBindings Decode(ISnesAddressSpace bus)
+    internal static ProjectileFrameBindings Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         Dictionary<SamusProjectileFrameId, ProjectileSpriteId> recordSprites = ProjectileSpriteLocations.RecordSprites(bus);

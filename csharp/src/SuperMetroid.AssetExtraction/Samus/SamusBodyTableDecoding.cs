@@ -107,7 +107,7 @@ internal static partial class SamusBodyTableDecoding
             int firstFrame = BodyFrame(posePointers[number]);
             SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
             var decoded = new Dictionary<int, SamusBodyDecodedFrame>();
-            string poseKey = SamusPoseIdKeys.Installed.Of(pose);
+            string poseKey = SamusPoseIdKeys.Written.Of(pose);
             IEnumerable<SamusAnimationFrame> pictured = shown.PictureFrames.ContainsKey(pose) ? shown.Pictures(pose) : [];
             foreach (SamusAnimationFrame picture in pictured.Distinct().Order(animation.FrameOrder))
             {

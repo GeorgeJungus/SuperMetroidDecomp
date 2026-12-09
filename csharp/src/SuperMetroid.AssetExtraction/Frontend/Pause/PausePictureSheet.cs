@@ -31,19 +31,19 @@ internal static partial class PausePictureSheet
     private static Offset16<ImagePixels> PageLead => new(0, 1);
 
     /// <summary>Every picture the sheet holds.</summary>
-    internal static IEnumerable<ScreenPictureSubject> Subjects(ImportAreaMapPresentation maps)
+    internal static IEnumerable<ScreenPictureSubject> Subjects(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         foreach (ScreenPictureSubject cell in MapPictureSheets.CellSubjects(maps.Game))
             yield return cell;
-        foreach (NamedScreenPicture<ImportAreaMapPresentation> picture in FramePictures())
+        foreach (NamedScreenPicture<DecodedAreaMapPresentation> picture in FramePictures())
             yield return picture.Picture(maps);
         foreach (ScreenPictureSubject equipment in PauseEquipmentPageLayout.Subjects(maps))
             yield return equipment;
     }
 
     /// <summary>The frame's own pictures by name, with how each is laid out from the import's artwork, in the order they are placed.</summary>
-    private static IEnumerable<NamedScreenPicture<ImportAreaMapPresentation>> FramePictures()
+    private static IEnumerable<NamedScreenPicture<DecodedAreaMapPresentation>> FramePictures()
     {
         foreach (AreaId area in AreaIds.All)
         {
@@ -85,7 +85,7 @@ internal static partial class PausePictureSheet
             .SelectMany(span => Enumerable.Range(span.Word, span.Count));
 
     /// <summary>The button page's two shown rows laid where the frame shows them, on an otherwise empty frame.</summary>
-    internal static BackgroundTile[] ButtonRows(ImportAreaMapPresentation maps)
+    internal static BackgroundTile[] ButtonRows(DecodedAreaMapPresentation maps)
     {
         BackgroundTile[] page = maps.Pause.Backdrops.CreateButtonTilemap();
         var rows = new BackgroundTile[PauseBackdropDefinitions.Cells];
@@ -103,7 +103,7 @@ internal static partial class PausePictureSheet
     };
 
     /// <summary>The map characters and the pause interface characters after them.</summary>
-    internal static ScreenCharacters Characters(ImportAreaMapPresentation maps)
+    internal static ScreenCharacters Characters(DecodedAreaMapPresentation maps)
     {
         MapCharacterArtwork characters = Ensure.NotNull(maps).Characters;
         int bytes = MapScreenDefinitions.MapTileCount * RoomTileCanvas.CharacterBytes;
@@ -118,7 +118,7 @@ internal static partial class PausePictureSheet
     /// pause screen names the shade its arrow shows in. A picture whose cells the page data leaves clear, such as a blank
     /// label or a map cell's empty shape, shows nothing and is held without a picture (#1513).
     /// </remarks>
-    internal static ComposedSpriteSheet Compose(ImportAreaMapPresentation maps)
+    internal static ComposedSpriteSheet Compose(DecodedAreaMapPresentation maps)
     {
         MapPictureSheets.RequireCellsPicturedOnce(maps, maps.Palettes.Pause);
         ScreenPictureSubject[] subjects = [.. Subjects(maps)];
@@ -142,7 +142,7 @@ internal static partial class PausePictureSheet
         Ensure.NotNull(maps);
         foreach (ScreenPictureSubject cell in MapPictureSheets.CellSubjects(maps))
             yield return cell.Name;
-        foreach (NamedScreenPicture<ImportAreaMapPresentation> picture in FramePictures())
+        foreach (NamedScreenPicture<DecodedAreaMapPresentation> picture in FramePictures())
             yield return picture.Name;
         foreach (string equipment in PauseEquipmentPageLayout.SubjectNames())
             yield return equipment;

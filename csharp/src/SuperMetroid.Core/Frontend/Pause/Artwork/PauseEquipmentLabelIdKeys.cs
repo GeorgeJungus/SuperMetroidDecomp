@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 internal static partial class PauseEquipmentLabelIdKeys
 {
     /// <summary>Each PauseEquipmentLabelId member's installed key.</summary>
-    internal static InstalledKeys<PauseEquipmentLabelId> Installed { get; } = new(new Dictionary<PauseEquipmentLabelId, string>
+    internal static WrittenKeys<PauseEquipmentLabelId> Written { get; } = new(new Dictionary<PauseEquipmentLabelId, string>
     {
         [PauseEquipmentLabelId.Charge] = "Charge",
         [PauseEquipmentLabelId.Ice] = "Ice",

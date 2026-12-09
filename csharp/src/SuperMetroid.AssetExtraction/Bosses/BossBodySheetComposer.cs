@@ -83,7 +83,7 @@ internal static partial class BossBodySheetComposer
         var sheets = new ComposedBossBodySheet[owners.Length];
         try
         {
-            InstallationWork.For(0, owners.Length, index => sheets[index] = Compose(inputs, owners[index]));
+            ExtractionWork.For(0, owners.Length, index => sheets[index] = Compose(inputs, owners[index]));
         }
         catch (AggregateException failure) when (failure.InnerExceptions.Count == 1)
         {
@@ -130,7 +130,7 @@ internal static partial class BossBodySheetComposer
     }
 
     /// <summary>The installed sheet name of <paramref name="owner"/>'s body sheet.</summary>
-    internal static string SheetNameOf(BossBodyOwner owner) => $"BossBody.{BossBodyOwnerKeys.Installed.Of(owner)}";
+    internal static string SheetNameOf(BossBodyOwner owner) => $"BossBody.{BossBodyOwnerKeys.Written.Of(owner)}";
 
     /// <summary>The tile <paramref name="owner"/> clears its body layer with.</summary>
     internal static BackgroundTile BlankOf(BossBodyOwner owner) => owner switch

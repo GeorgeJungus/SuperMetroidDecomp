@@ -17,11 +17,11 @@ public static partial class SamusChargeColorExtractor
     /// them, the reverse of the cartridge's pointer table.
     /// </summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusChargeColors Decode(ISnesAddressSpace bus)
+    internal static SamusChargeColors Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         return new(BySuit(SamusChargeKind.ChargedBeam), BySuit(SamusChargeKind.PseudoScrew),
-            new InstalledSamusHyperBeamColors([.. Enumerable.Range(0, SamusChargeColorFormat.HyperFrameCount).Select(frame =>
+            new SamusHyperBeamColors([.. Enumerable.Range(0, SamusChargeColorFormat.HyperFrameCount).Select(frame =>
                 Palette(HyperShotAddress(bus, SamusChargeColorFormat.HyperFrameCount - 1 - frame)))]));
 
         Dictionary<SamusSuit, RgbColor[][]> BySuit(SamusChargeKind kind) => SamusSuitListLayout.Order.ToDictionary(suit => suit,

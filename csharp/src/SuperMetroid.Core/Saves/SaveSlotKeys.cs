@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Saves;
 internal static partial class SaveSlotKeys
 {
     /// <summary>Each SaveSlot member's installed key.</summary>
-    internal static InstalledKeys<SaveSlot> Installed { get; } = new(new Dictionary<SaveSlot, string>
+    internal static WrittenKeys<SaveSlot> Written { get; } = new(new Dictionary<SaveSlot, string>
     {
         [SaveSlot.A] = "A",
         [SaveSlot.B] = "B",

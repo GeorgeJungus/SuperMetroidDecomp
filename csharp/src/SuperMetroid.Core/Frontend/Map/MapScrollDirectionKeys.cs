@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Map;
 internal static partial class MapScrollDirectionKeys
 {
     /// <summary>Each MapScrollDirection member's installed key.</summary>
-    internal static InstalledKeys<MapScrollDirection> Installed { get; } = new(new Dictionary<MapScrollDirection, string>
+    internal static WrittenKeys<MapScrollDirection> Written { get; } = new(new Dictionary<MapScrollDirection, string>
     {
         [MapScrollDirection.Left] = "Left",
         [MapScrollDirection.Right] = "Right",

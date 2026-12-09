@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
@@ -38,11 +38,11 @@ public sealed partial class EngineAssetWriter
         static (string Directory, string Frame, RoomBlockShape Shape) WallDrawn(RoomObjectDraw draw) => draw switch
         {
             RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> breaking => (
-                GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName,
-                $"{BlockArrangementKeys.Installed.Of(breaking.Frame.Layout)}-{BlockBreakupStageKeys.Installed.Of(breaking.Frame.Stage)}",
+                AssetFamilyNames.RoomObjectShotBlockVisualDirectoryName,
+                $"{BlockArrangementKeys.Written.Of(breaking.Frame.Layout)}-{BlockBreakupStageKeys.Written.Of(breaking.Frame.Stage)}",
                 ShotBlockObjectDraws.BreakupFamily.Shape(breaking.Frame)),
             RoomObjectFrameDraw<BotwoonWallDraw> wall => (
-                GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallFrames.VisualId(draw),
+                AssetFamilyNames.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallFrames.VisualId(draw),
                 BotwoonWallObjectDraws.Family.Shape(wall.Frame)),
             _ => throw new InvalidDataException("Botwoon's wall draws something that is not one of its own frames or a block breaking up."),
         };

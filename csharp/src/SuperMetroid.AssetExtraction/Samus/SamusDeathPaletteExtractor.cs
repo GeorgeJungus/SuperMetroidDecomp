@@ -24,7 +24,7 @@ public static partial class SamusDeathPaletteExtractor
     /// Decodes three ten-row suited families, ten suitless rows, twenty-two whiteout shades, and nine explosion death steps
     /// from bank $9B. Suited order is Power, Varia, Gravity.
     /// </summary>
-    internal static InstalledSamusDeathPalettes Decode(ISnesAddressSpace bus)
+    internal static SamusDeathPalettes Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         Dictionary<SamusSuit, RgbColor[][]> suited = SamusSuitListLayout.Order.ToDictionary(suit => suit, suit =>
@@ -54,7 +54,7 @@ public static partial class SamusDeathPaletteExtractor
                 throw new InvalidDataException($"Samus's death explosion shows its {frame} picture in two death steps.");
             selectors[frame] = selector;
         }
-        return new InstalledSamusDeathPalettes(
+        return new SamusDeathPalettes(
             suited,
             suitless, whiteout, selectors);
     }
@@ -67,7 +67,7 @@ public static partial class SamusDeathPaletteExtractor
     /// <summary>Decodes all colors in one native sixteen-entry death palette row.</summary>
     private static RgbColor[] ReadPalette(ISnesAddressSpace bus, int address)
     {
-        var colors = new RgbColor[InstalledSamusDeathPalettes.ColorCount];
+        var colors = new RgbColor[SamusDeathPalettes.ColorCount];
         for (int color = 0; color < colors.Length; color++)
             colors[color] = Color(bus.ReadCartridgeWord(SamusSourceDefinitions.PaletteBank.Value |
                 unchecked((ushort)(address + color * sizeof(ushort)))));

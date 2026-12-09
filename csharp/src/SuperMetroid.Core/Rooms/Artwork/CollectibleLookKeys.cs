@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.Artwork;
 internal static partial class CollectibleLookKeys
 {
     /// <summary>Each CollectibleLook member's installed key.</summary>
-    internal static InstalledKeys<CollectibleLook> Installed { get; } = new(new Dictionary<CollectibleLook, string>
+    internal static WrittenKeys<CollectibleLook> Written { get; } = new(new Dictionary<CollectibleLook, string>
     {
         [CollectibleLook.Primary] = "Primary",
         [CollectibleLook.Alternate] = "Alternate",

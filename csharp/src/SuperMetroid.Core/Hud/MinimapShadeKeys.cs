@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class MinimapShadeKeys
 {
     /// <summary>Each MinimapShade member's installed key.</summary>
-    internal static InstalledKeys<MinimapShade> Installed { get; } = new(new Dictionary<MinimapShade, string>
+    internal static WrittenKeys<MinimapShade> Written { get; } = new(new Dictionary<MinimapShade, string>
     {
         [MinimapShade.Unexplored] = "Unexplored",
         [MinimapShade.Explored] = "Explored",

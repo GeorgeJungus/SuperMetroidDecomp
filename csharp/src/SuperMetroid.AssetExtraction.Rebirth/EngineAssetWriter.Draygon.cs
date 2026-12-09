@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -80,8 +80,8 @@ public sealed partial class EngineAssetWriter
             draygon.Timeline(name, BossBodyTimeline(body, DraygonAnimations.Segments, animation, origin, Cue));
 
         // Its tail and its arms are sheets of their own, each with its own corner, measured from the body's.
-        EngineSheetPictures tail = EnemyPictures(folder + "_tail", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonTail));
-        EngineSheetPictures arms = EnemyPictures(folder + "_arms", EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonArms));
+        EngineSheetPictures tail = EnemyPictures(folder + "_tail", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.DraygonTail));
+        EngineSheetPictures arms = EnemyPictures(folder + "_arms", EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.DraygonArms));
         void OfPart(string name, EngineSheetPictures pictures, Animation<DraygonSegment> animation)
         {
             JsonObject timeline = EngineTimelines.Of(DraygonAnimations.Segments, animation, frame => PictureOf(pictures, frame), Cue);
@@ -171,7 +171,7 @@ public sealed partial class EngineAssetWriter
         }
 
         // Its pictures of each band of its health, as that band colours them.
-        const string family = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string family = AssetFamilyNames.BossBodySheetDirectoryName;
         string sheet = _sheets.SheetNamed(family, BossBodySheetPrefix + body.Boss);
         IReadOnlyList<DraygonHealthBand> bands = DraygonHealthBandDefinitions.HighestFirst;
         for (int band = 0; band < bands.Count; band++)
@@ -179,11 +179,11 @@ public sealed partial class EngineAssetWriter
 
         // His hurt flash, shown on the updates the engine's flash shows: his tail and his arms in his sprites' white laid
         // over his opening's colours, and his body and eye in his body's white, whichever band of his health they are in.
-        draygon.Group("hurt_colours", ShadeChange(DraygonShades.Intro.Key + "+" + DraygonShades.SpriteWhite.Key, GameInstallationLayout.EnemySheetDirectoryName,
+        draygon.Group("hurt_colours", ShadeChange(DraygonShades.Intro.Key + "+" + DraygonShades.SpriteWhite.Key, AssetFamilyNames.EnemySheetDirectoryName,
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
             {
-                [folder + "_tail"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonTail))],
-                [folder + "_arms"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonArms))],
+                [folder + "_tail"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.DraygonTail))],
+                [folder + "_arms"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.DraygonArms))],
             }));
         for (int band = 0; band < bands.Count; band++)
         {
@@ -413,10 +413,10 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteDraygonCannon(JsonObject shot)
     {
-        const string directory = GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectDraygonCannonVisualDirectoryName;
         const string file = "bosses/draygon_cannon.json";
         string folder = file[..file.LastIndexOf('.')];
-        string Picture(DraygonCannonDraw draw) => RoomObjects.Picture(directory, DraygonCannonDrawKeys.Installed.Of(draw), folder);
+        string Picture(DraygonCannonDraw draw) => RoomObjects.Picture(directory, DraygonCannonDrawKeys.Written.Of(draw), folder);
 
         // One of its animations; one that stops says so as it does, for the cannon to put its shield back.
         JsonObject Timeline(Animation<DraygonCannonSegment> animation)
@@ -434,7 +434,7 @@ public sealed partial class EngineAssetWriter
         // Where the corner of its pictures lies from its block, facing each way, and the blocks of it that are solid.
         JsonObject Corner(DraygonCannonDraw shield)
         {
-            (int column, int row, int _, int _) = RoomObjects.Bounds(directory, DraygonCannonDrawKeys.Installed.Of(shield));
+            (int column, int row, int _, int _) = RoomObjects.Bounds(directory, DraygonCannonDrawKeys.Written.Of(shield));
             return new JsonObject { ["x"] = column * EngineRoomObjects.Block, ["y"] = row * EngineRoomObjects.Block };
         }
 

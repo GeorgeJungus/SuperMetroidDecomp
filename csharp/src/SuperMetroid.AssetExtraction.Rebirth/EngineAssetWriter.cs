@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -313,7 +313,7 @@ public sealed partial class EngineAssetWriter
             return Enemy(file, type, id, named, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [folder] = named }, cutsPictures: true);
         }
 
-        string enemy = EnemyDefinitionIdKeys.Installed.Of(id);
+        string enemy = EnemyDefinitionIdKeys.Written.Of(id);
         IReadOnlyList<EngineEnemyLook> looks = _sheets.EnemyLooks(enemy);
         if (looks.Count == 1)
             return Enemy(file, type, id, [looks[0].Sheet], new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [folder] = [looks[0].Sheet] }, cutsPictures: true);
@@ -343,7 +343,7 @@ public sealed partial class EngineAssetWriter
     {
         foreach (EngineEnemyLook look in looks)
         {
-            EngineSheetPictures set = _sheets.Cut(_tree, GameInstallationLayout.EnemySheetDirectoryName, $"{folder}_{look.Word}", look.Sheet);
+            EngineSheetPictures set = _sheets.Cut(_tree, AssetFamilyNames.EnemySheetDirectoryName, $"{folder}_{look.Word}", look.Sheet);
             if (!set.LaidOutAs(laidOut))
                 throw new InvalidDataException($"The look {look.Word} of {enemy} ({look.Sheet}) differs from its look {looks[0].Word} ({looks[0].Sheet}) in more than its colours.");
             foreach (string population in look.Populations)
@@ -367,7 +367,7 @@ public sealed partial class EngineAssetWriter
     /// <exception cref="InvalidDataException">The rooms do not all draw it, or draw it in more than one look.</exception>
     internal EngineEnemy EnemyPlacedIn(string file, string type, EnemyDefinitionId id, IEnumerable<string> populations)
     {
-        string sheet = _sheets.EnemySheetIn(EnemyDefinitionIdKeys.Installed.Of(id), populations);
+        string sheet = _sheets.EnemySheetIn(EnemyDefinitionIdKeys.Written.Of(id), populations);
         return Enemy(file, type, id, [sheet], new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [file[..file.LastIndexOf('.')]] = [sheet] }, cutsPictures: true);
     }
 
@@ -411,7 +411,7 @@ public sealed partial class EngineAssetWriter
     private EngineEnemy Enemy(
         string file, string type, EnemyDefinitionId id, IReadOnlyList<string> named, IReadOnlyDictionary<string, IReadOnlyList<string>> places, bool cutsPictures)
     {
-        const string family = GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = AssetFamilyNames.EnemySheetDirectoryName;
         string folder = file[..file.LastIndexOf('.')];
         EngineSheetPictures pictures = cutsPictures ? _sheets.Cut(_tree, family, folder, [.. named]) : _sheets.LayOut(family, folder, [.. named]);
         var enemy = new EngineEnemy(_tree, _sheets, file, type, id, pictures, places);

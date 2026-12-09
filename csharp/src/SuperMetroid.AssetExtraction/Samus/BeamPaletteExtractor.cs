@@ -18,17 +18,17 @@ internal static partial class BeamPaletteExtractor
     private const int ColourBits = 0x7FFF;
 
     /// <summary>
-    /// Every selection's beam colours (<see cref="InstalledBeamPalettes.Selections"/>), each followed through its palette
+    /// Every selection's beam colours (<see cref="BeamPaletteSet.Selections"/>), each followed through its palette
     /// pointer, without charge-animation rules. The Chainsaw's ($0D) is read as the cartridge reads it, through the
     /// word past the pointer table's end: $7FFF, so its colours 1 to 15 are the words from $90:8001 on, Samus_Animate's
     /// code. Its colour 0's low byte lies at $90:7FFF, which no ROM answers, so the bus keeps the last byte it carried, the
     /// read's bank, $90; colour 0 is transparent for sprites, so nothing shows it.
     /// </summary>
     /// <param name="bus">Supported-cartridge address space containing the beam palette pointer table and color words.</param>
-    internal static InstalledBeamPalettes Decode(ISnesAddressSpace bus)
+    internal static BeamPaletteSet Decode(ISnesAddressSpace bus)
     {
         var palettes = new Dictionary<SamusBeamCombination, RgbColor[]>();
-        foreach (SamusBeamCombination selection in InstalledBeamPalettes.Selections)
+        foreach (SamusBeamCombination selection in BeamPaletteSet.Selections)
         {
             int pointer = RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.PalettePointers.Value + selection.TableIndex * 2);
             var colors = new RgbColor[BeamPaletteDefinitions.ColorCount];
@@ -44,7 +44,7 @@ internal static partial class BeamPaletteExtractor
             }
             palettes.Add(selection, colors);
         }
-        return new InstalledBeamPalettes(palettes);
+        return new BeamPaletteSet(palettes);
     }
 
 }

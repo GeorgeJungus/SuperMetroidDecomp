@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class PhantoonDoorDrawKeys
 {
     /// <summary>Each PhantoonDoorDraw member's installed key.</summary>
-    internal static InstalledKeys<PhantoonDoorDraw> Installed { get; } = new(new Dictionary<PhantoonDoorDraw, string>
+    internal static WrittenKeys<PhantoonDoorDraw> Written { get; } = new(new Dictionary<PhantoonDoorDraw, string>
     {
         [PhantoonDoorDraw.FightDoor] = "fight-door",
         [PhantoonDoorDraw.RestoredDoor] = "restored-door",

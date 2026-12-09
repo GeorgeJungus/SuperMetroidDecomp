@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class ChozoStatueDrawKeys
 {
     /// <summary>Each ChozoStatueDraw member's installed key.</summary>
-    internal static InstalledKeys<ChozoStatueDraw> Installed { get; } = new(new Dictionary<ChozoStatueDraw, string>
+    internal static WrittenKeys<ChozoStatueDraw> Written { get; } = new(new Dictionary<ChozoStatueDraw, string>
     {
         [ChozoStatueDraw.LowerNorfairClearedHand] = "lower-norfair-cleared-hand",
         [ChozoStatueDraw.ClearSlopeAccess] = "wrecked-ship-clear-slope-access",

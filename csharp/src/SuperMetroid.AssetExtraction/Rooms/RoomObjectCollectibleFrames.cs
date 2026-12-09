@@ -51,7 +51,7 @@ public static partial class RoomObjectCollectibleFrames
         RoomObjectFrameExtractor.DrawFamily("Collectible", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<CollectibleDraw>(draw, "collectible")));
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -60,7 +60,7 @@ public static partial class RoomObjectCollectibleFrames
     /// </summary>
     /// <exception cref="InvalidOperationException">The draw is no collectible's frame.</exception>
     internal static string VisualId(CollectibleDraw draw) => Enum.IsDefined(draw)
-        ? JsonNamingPolicy.KebabCaseLower.ConvertName(CollectibleDrawKeys.Installed.Of(draw))
+        ? JsonNamingPolicy.KebabCaseLower.ConvertName(CollectibleDrawKeys.Written.Of(draw))
         : throw new InvalidOperationException($"Undefined {nameof(CollectibleDraw)} {draw}.");
 
     /// <summary>Whether the installed file holds <paramref name="draw"/>: every frame but a block pair's, which lies under the item's own picture (#1538).</summary>

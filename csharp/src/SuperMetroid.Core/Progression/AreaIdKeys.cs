@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Progression;
 internal static partial class AreaIdKeys
 {
     /// <summary>Each AreaId member's installed key.</summary>
-    internal static InstalledKeys<AreaId> Installed { get; } = new(new Dictionary<AreaId, string>
+    internal static WrittenKeys<AreaId> Written { get; } = new(new Dictionary<AreaId, string>
     {
         [AreaId.Crateria] = "Crateria",
         [AreaId.Brinstar] = "Brinstar",

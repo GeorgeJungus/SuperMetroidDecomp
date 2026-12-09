@@ -7,12 +7,12 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 public sealed partial class ZebetiteColorCatalog
 {
     /// <summary>The installed pulse frames.</summary>
-    private readonly InstalledColourRows frames;
+    private readonly ColourRows frames;
 
     /// <summary>Keeps every complete installed pulse frame.</summary>
     /// <param name="frames">Each pulse frame's colours.</param>
     /// <exception cref="InvalidDataException">A frame or a colour is missing.</exception>
-    internal ZebetiteColorCatalog(RgbColor[][] frames) => this.frames = new InstalledColourRows(frames,
+    internal ZebetiteColorCatalog(RgbColor[][] frames) => this.frames = new ColourRows(frames,
         ZebetiteColorFormat.FrameCount, ZebetiteColorFormat.ColorsPerFrame, "Zebetite pulse");
 
     /// <summary>The installed colour <paramref name="color"/> of pulse frame <paramref name="frame"/>.</summary>

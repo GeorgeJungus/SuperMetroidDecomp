@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Spatial;
 internal static partial class HorizontalDirectionKeys
 {
     /// <summary>Each HorizontalDirection member's installed key.</summary>
-    internal static InstalledKeys<HorizontalDirection> Installed { get; } = new(new Dictionary<HorizontalDirection, string>
+    internal static WrittenKeys<HorizontalDirection> Written { get; } = new(new Dictionary<HorizontalDirection, string>
     {
         [HorizontalDirection.Left] = "Left",
         [HorizontalDirection.Right] = "Right",

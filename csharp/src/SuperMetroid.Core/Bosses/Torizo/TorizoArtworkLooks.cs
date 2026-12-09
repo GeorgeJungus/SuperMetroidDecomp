@@ -13,6 +13,6 @@ internal static partial class TorizoArtworkLooks
     {
         /// <summary>The look <paramref name="torizo"/> shows when its body animation names this look, by the look's installed name.</summary>
         /// <exception cref="ArgumentOutOfRangeException">The look is no TorizoArtworkLook member.</exception>
-        internal EncounterLook Of(EncounterArtwork torizo) => new(torizo, TorizoArtworkLookKeys.Installed.Of(look));
+        internal EncounterLook Of(EncounterArtwork torizo) => new(torizo, TorizoArtworkLookKeys.Written.Of(look));
     }
 }

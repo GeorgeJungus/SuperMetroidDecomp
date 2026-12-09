@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class GrappleEndpointFrameKeys
 {
     /// <summary>Each GrappleEndpointFrame member's installed key.</summary>
-    internal static InstalledKeys<GrappleEndpointFrame> Installed { get; } = new(new Dictionary<GrappleEndpointFrame, string>
+    internal static WrittenKeys<GrappleEndpointFrame> Written { get; } = new(new Dictionary<GrappleEndpointFrame, string>
     {
         [GrappleEndpointFrame.Point] = "Point",
         [GrappleEndpointFrame.Orb] = "Orb",

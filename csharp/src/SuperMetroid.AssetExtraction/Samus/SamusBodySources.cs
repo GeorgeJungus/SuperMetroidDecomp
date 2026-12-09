@@ -40,7 +40,7 @@ public sealed partial class SamusBodySources
         Atmosphere = Ensure.NotNull(parts.Atmosphere);
         ArmCannon = Ensure.NotNull(parts.ArmCannon);
         DeathSteps = Ensure.NotNull(parts.DeathSteps);
-        Gameplay = new InstalledSamusBodyArtwork(new SamusBodyArtworkContent
+        Gameplay = new SamusBodyArtwork(new SamusBodyArtworkContent
         {
             OriginRises = frames.ToDictionary(pose => pose.Key, pose => (IReadOnlyDictionary<SamusAnimationFrame, int>)NamedRises(pose.Key, pose.Value)),
             ArtOrigins = artOrigins,
@@ -54,7 +54,7 @@ public sealed partial class SamusBodySources
     /// and the arm cannon's placements. The installation holds the frames the body sheet pictures of these
     /// (<see cref="InstalledBody"/>), which are every frame the game draws.
     /// </summary>
-    public InstalledSamusBodyArtwork Gameplay { get; }
+    public SamusBodyArtwork Gameplay { get; }
 
     /// <summary>The appearances of the atmospheric effects, which the atmosphere sheet is composed from.</summary>
     public SamusAtmosphericSourceArtwork Atmosphere { get; }
@@ -67,7 +67,7 @@ public sealed partial class SamusBodySources
 
     /// <summary>
     /// The fatal-damage suit, suitless and whiteout colours her death shades are pre-coloured from (#1512); gameplay
-    /// reads only the order of those steps, through <see cref="InstalledSamusBodyArtwork.DeathSteps"/>.
+    /// reads only the order of those steps, through <see cref="SamusBodyArtwork.DeathSteps"/>.
     /// </summary>
     internal SuperMetroid.Core.Samus.Death.SamusDeathSteps DeathSteps { get; }
 
@@ -103,7 +103,7 @@ public sealed partial class SamusBodySources
     /// pictures with where it places the body, her death steps and the arm cannon's placement at every frame each pose shows.
     /// </summary>
     /// <param name="shown">The frames her body can show in each pose and the picture each draws, as the import decided them.</param>
-    internal InstalledSamusBody InstalledBody(SamusShownFrames shown) =>
+    internal SamusBodyBinding InstalledBody(SamusShownFrames shown) =>
         new(artOrigins, SheetFrames(Ensure.NotNull(shown)), shown, DeathSteps, ArmCannon.Installed(shown));
 
     /// <summary>
@@ -111,7 +111,7 @@ public sealed partial class SamusBodySources
     /// <paramref name="installed"/> pictures, composed of the halves its own frame selects (#1513, #1585).
     /// </summary>
     /// <exception cref="InvalidDataException">A pictured frame is not decoded.</exception>
-    internal IEnumerable<SamusShownBody> SheetBodies(InstalledSamusBody installed)
+    internal IEnumerable<SamusShownBody> SheetBodies(SamusBodyBinding installed)
     {
         foreach (SamusBodyFrame frame in Ensure.NotNull(installed).Frames)
         {

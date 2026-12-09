@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class ElevatorPlatformDrawKeys
 {
     /// <summary>Each ElevatorPlatformDraw member's installed key.</summary>
-    internal static InstalledKeys<ElevatorPlatformDraw> Installed { get; } = new(new Dictionary<ElevatorPlatformDraw, string>
+    internal static WrittenKeys<ElevatorPlatformDraw> Written { get; } = new(new Dictionary<ElevatorPlatformDraw, string>
     {
         [ElevatorPlatformDraw.Dim] = "dim",
         [ElevatorPlatformDraw.Glowing] = "glowing",

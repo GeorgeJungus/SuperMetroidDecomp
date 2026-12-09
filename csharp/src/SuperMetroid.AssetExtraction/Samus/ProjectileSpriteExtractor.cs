@@ -21,7 +21,7 @@ public static partial class ProjectileSpriteExtractor
     /// A native frame exceeds the OAM part limit, a record held as another composition's copy stores other bytes, or two
     /// compositions store the same bytes.
     /// </exception>
-    internal static InstalledProjectileSprites Decode(ISnesAddressSpace bus)
+    internal static ProjectileSprites Decode(ISnesAddressSpace bus)
     {
         Dictionary<ProjectileSpriteId, ushort> first = ProjectileSpriteLocations.Projectiles();
         foreach ((int address, ProjectileSpriteId sprite) in ProjectileSpriteLocations.StoredProjectiles())
@@ -48,7 +48,7 @@ public static partial class ProjectileSpriteExtractor
     }
 
     /// <summary>Decodes the <paramref name="required"/> compositions, each from the bank-$93 record <paramref name="locations"/> places it at, into named OAM parts.</summary>
-    internal static InstalledProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, ushort> locations)
     {
         Ensure.NotNull(locations);
@@ -61,7 +61,7 @@ public static partial class ProjectileSpriteExtractor
     /// one picture.
     /// </summary>
     /// <exception cref="InvalidDataException">A record exceeds the OAM part limit, or two records store the same bytes.</exception>
-    internal static InstalledProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, SnesAddress> locations)
     {
         Ensure.NotNull(locations);
@@ -89,6 +89,6 @@ public static partial class ProjectileSpriteExtractor
             }
             frames.Add(id, new SpriteComposition(parts));
         }
-        return new InstalledProjectileSprites(frames);
+        return new ProjectileSprites(frames);
     }
 }

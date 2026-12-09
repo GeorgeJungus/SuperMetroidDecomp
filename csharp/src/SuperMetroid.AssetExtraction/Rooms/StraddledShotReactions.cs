@@ -65,7 +65,7 @@ internal static partial class StraddledShotReactions
     /// The level is large enough for a scan from inside it to reach the end of the scan's cycle, or a straddled read runs
     /// past the level's last block.
     /// </exception>
-    internal static IReadOnlySet<RoomTerrainReaction> Of(InstalledRoomLevel level, StraddledTerrain<RoomTerrainBlock> straddled)
+    internal static IReadOnlySet<RoomTerrainReaction> Of(RoomLevel level, StraddledTerrain<RoomTerrainBlock> straddled)
     {
         Ensure.NotNull(level);
         Ensure.NotNull(straddled);

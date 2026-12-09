@@ -30,10 +30,10 @@ internal static partial class RoomObjectSetupBlockExtractor
 
     /// <summary>Every setup block's picture, decoded from the level words its setups write.</summary>
     /// <exception cref="InvalidDataException">A setup's word collides differently, two setups of one block disagree, or a block that keeps the struck block's mirroring is mirrored.</exception>
-    internal static InstalledRoomObjectSetupBlocks Decode(ISnesAddressSpace bus)
+    internal static RoomObjectSetupBlocks Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new InstalledRoomObjectSetupBlocks(EntryOrder.ToDictionary(block => block, block => Picture(bus, block)));
+        return new RoomObjectSetupBlocks(EntryOrder.ToDictionary(block => block, block => Picture(bus, block)));
     }
 
     /// <summary>

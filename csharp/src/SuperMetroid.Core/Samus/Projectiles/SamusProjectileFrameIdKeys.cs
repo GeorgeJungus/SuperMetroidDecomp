@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 internal static partial class SamusProjectileFrameIdKeys
 {
     /// <summary>Each SamusProjectileFrameId member's installed key.</summary>
-    internal static InstalledKeys<SamusProjectileFrameId> Installed { get; } = new(new Dictionary<SamusProjectileFrameId, string>
+    internal static WrittenKeys<SamusProjectileFrameId> Written { get; } = new(new Dictionary<SamusProjectileFrameId, string>
     {
         [SamusProjectileFrameId.PowerUp] = "PowerUp",
         [SamusProjectileFrameId.PowerUpRight] = "PowerUpRight",

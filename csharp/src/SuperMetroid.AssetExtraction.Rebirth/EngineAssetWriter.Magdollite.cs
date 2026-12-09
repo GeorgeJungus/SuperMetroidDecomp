@@ -91,8 +91,8 @@ public sealed partial class EngineAssetWriter
 
         // Its glow: each step a change of the colours of all of it, and of the lava it has thrown, which the old game
         // draws in its thrower's colours. The lava's pictures lie in folders of their own under its own.
-        const string family = Installation.GameInstallationLayout.EnemySheetDirectoryName;
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Magdollite);
+        const string family = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
+        string spawner = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Magdollite);
         var bodyPlaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
         {
             [magdollite.Folder] = [_sheets.EnemySheet(spawner)],

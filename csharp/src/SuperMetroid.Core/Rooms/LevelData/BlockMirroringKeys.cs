@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class BlockMirroringKeys
 {
     /// <summary>Each BlockMirroring member's installed key.</summary>
-    internal static InstalledKeys<BlockMirroring> Installed { get; } = new(new Dictionary<BlockMirroring, string>
+    internal static WrittenKeys<BlockMirroring> Written { get; } = new(new Dictionary<BlockMirroring, string>
     {
         [BlockMirroring.None] = "None",
         [BlockMirroring.Horizontal] = "Horizontal",

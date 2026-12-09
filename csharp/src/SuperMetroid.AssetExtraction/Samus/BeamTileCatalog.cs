@@ -10,11 +10,11 @@ public sealed partial class BeamTileCatalog
     /// <summary>Every pictured combination's installed 256-byte beam atlas.</summary>
     private readonly IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> sheets;
     /// <summary>Gets the optional installed beam and grapple palette catalog paired with these tile sheets.</summary>
-    public InstalledBeamPalettes? Palettes { get; }
+    public BeamPaletteSet? Palettes { get; }
     /// <summary>Gets the optional installed fixed-color cycle used by the Hyper Beam visual effect.</summary>
     public HyperBeamFxColours? HyperBeamFxColors { get; }
     /// <summary>Keeps every combination's installed atlas, each read as installed.</summary>
-    internal BeamTileCatalog(IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> sheets, InstalledBeamPalettes? palettes,
+    internal BeamTileCatalog(IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> sheets, BeamPaletteSet? palettes,
         HyperBeamFxColours? hyperBeamFxColors)
     {
         this.sheets = sheets;
@@ -23,7 +23,7 @@ public sealed partial class BeamTileCatalog
     }
 
     /// <summary>Builds a catalog from file-context-validated atlases without decoding PNGs twice.</summary>
-    internal static BeamTileCatalog FromAtlases(IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> sheets, InstalledBeamPalettes palettes,
+    internal static BeamTileCatalog FromAtlases(IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> sheets, BeamPaletteSet palettes,
         HyperBeamFxColours hyperBeamFxColors)
     {
         Ensure.NotNull(sheets);

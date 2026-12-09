@@ -202,7 +202,7 @@ internal sealed partial record InventoriedRoomState(TilesetDefinition Tileset, A
     /// or nothing of the level.
     /// </summary>
     internal static InventoriedRoomState Of(RoomDefinition room, RoomStateSettings state, RoomLevelArtwork level,
-        InstalledRoomLevel terrain, IReadOnlySet<RoomTerrainReaction> straddledShots, IEnumerable<DoorDefinition> entrances)
+        RoomLevel terrain, IReadOnlySet<RoomTerrainReaction> straddledShots, IEnumerable<DoorDefinition> entrances)
     {
         Ensure.NotNull(room);
         Ensure.NotNull(state);

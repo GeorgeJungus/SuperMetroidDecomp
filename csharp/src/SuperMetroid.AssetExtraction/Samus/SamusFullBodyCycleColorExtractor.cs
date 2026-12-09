@@ -14,7 +14,7 @@ public static partial class SamusFullBodyCycleColorExtractor
 {
     /// <summary>Each family's four shades for each suit: the speed booster's, the Screw Attack's, a stored shine's and a shinespark's.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusFullBodyCycleColors Decode(ISnesAddressSpace bus)
+    internal static SamusFullBodyCycleColors Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var palettes = new Dictionary<SamusFullBodyCycleShade, RgbColor[]>();

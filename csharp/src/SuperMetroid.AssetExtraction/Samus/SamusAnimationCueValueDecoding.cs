@@ -64,7 +64,7 @@ internal static partial class SamusAnimationCueValueDecoding
             return new(Kind.Delay, value, null, null, null);
         string[]? Poses(params int[] offsets) =>
             offsets.All(offset => SamusPoseNumbering.NamesPose(Byte(offset)))
-                ? [.. offsets.Select(offset => SamusPoseIdKeys.Installed.Of(SamusPoseNumbering.FromNumber(Byte(offset))))]
+                ? [.. offsets.Select(offset => SamusPoseIdKeys.Written.Of(SamusPoseNumbering.FromNumber(Byte(offset))))]
                 : null;
         string[] Items() => ItemNames(SamusEquipmentWordCodec.FromSavedEquipmentWord(
             cartridge.ReadCartridgeWord(SnesAddressMath.AddWithinBank(SamusOverreadSourceDefinitions.SamusAnimationProgramBank, place + 1))));
@@ -107,5 +107,5 @@ internal static partial class SamusAnimationCueValueDecoding
 
     /// <summary>The names of every item in <paramref name="items"/>.</summary>
     private static string[] ItemNames(SamusEquipmentFlags items) =>
-        [.. SamusEquipmentFlagsKeys.ListedOrder.Where(item => items.HasFlag(item)).Select(SamusEquipmentFlagsKeys.Installed.Of)];
+        [.. SamusEquipmentFlagsKeys.ListedOrder.Where(item => items.HasFlag(item)).Select(SamusEquipmentFlagsKeys.Written.Of)];
 }

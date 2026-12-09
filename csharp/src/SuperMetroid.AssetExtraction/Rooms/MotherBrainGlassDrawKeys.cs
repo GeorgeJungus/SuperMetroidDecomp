@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class MotherBrainGlassDrawKeys
 {
     /// <summary>Each MotherBrainGlassDraw member's installed key.</summary>
-    internal static InstalledKeys<MotherBrainGlassDraw> Installed { get; } = new(new Dictionary<MotherBrainGlassDraw, string>
+    internal static WrittenKeys<MotherBrainGlassDraw> Written { get; } = new(new Dictionary<MotherBrainGlassDraw, string>
     {
         [MotherBrainGlassDraw.Intact] = "initial",
         [MotherBrainGlassDraw.PaneCracked] = "pane-cracked",

@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class MotherBrainFakeDeathDrawKeys
 {
     /// <summary>Each MotherBrainFakeDeathDraw member's installed key.</summary>
-    internal static InstalledKeys<MotherBrainFakeDeathDraw> Installed { get; } = new(new Dictionary<MotherBrainFakeDeathDraw, string>
+    internal static WrittenKeys<MotherBrainFakeDeathDraw> Written { get; } = new(new Dictionary<MotherBrainFakeDeathDraw, string>
     {
         [MotherBrainFakeDeathDraw.FillWall] = "fill-wall",
         [MotherBrainFakeDeathDraw.EscapeDoor] = "escape-door",

@@ -5,7 +5,7 @@ using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Pause;
 using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Frontend.Map;
@@ -27,12 +27,12 @@ internal sealed partial class SpriteSheetSourceCatalog
     private readonly Lazy<SamusSheetInputs> samus;
 
     /// <summary>The menus' presentation.</summary>
-    private readonly Lazy<ImportAreaMapPresentation> maps;
+    private readonly Lazy<DecodedAreaMapPresentation> maps;
     /// <summary>The opening cinematic's artwork.</summary>
-    private readonly Lazy<ImportIntroCinematicArtwork> intro;
+    private readonly Lazy<DecodedIntroCinematicArtwork> intro;
 
     /// <summary>The ending's sprite artwork.</summary>
-    private readonly Lazy<ImportEndingObjectArtwork> ending;
+    private readonly Lazy<DecodedEndingObjectArtwork> ending;
 
     /// <summary>The ending's colours, decoded from the cartridge.</summary>
     private readonly EndingPaletteSet endingPalettes;

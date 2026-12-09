@@ -18,7 +18,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>The data file of a creature that was one of the old game's enemies: its pictures, where they lie, and its body.</summary>
     private EngineObjectFile Creature(string file, string type, EnemyDefinitionId id, out EngineSheetPictures pictures)
     {
-        pictures = EnemyPictures(file[..file.LastIndexOf('.')], EnemyDefinitionIdKeys.Installed.Of(id));
+        pictures = EnemyPictures(file[..file.LastIndexOf('.')], EnemyDefinitionIdKeys.Written.Of(id));
         Extent16<RoomPixels> radius = RoomEnemyDefinitionCatalog.ById[id].Radius;
         return new EngineObjectFile(_tree, file, type)
             .PictureOffset(pictures)
@@ -59,7 +59,7 @@ public sealed partial class EngineAssetWriter
             .Timeline("falling_right", Look(DachoraSegment.FallingRight));
 
         // Its glows: each frame of its speed's and its shine's colours, as changes of the colours of its pictures.
-        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Dachora));
+        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Dachora));
         JsonArray Glow(DachoraColourPhase phase)
         {
             var frames = new JsonArray();

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 internal static partial class EnemySoundKeys
 {
     /// <summary>Each EnemySound member's installed key.</summary>
-    internal static InstalledKeys<EnemySound> Installed { get; } = new(new Dictionary<EnemySound, string>
+    internal static WrittenKeys<EnemySound> Written { get; } = new(new Dictionary<EnemySound, string>
     {
         [EnemySound.SmallEnergyPickup] = "SmallEnergyPickup",
         [EnemySound.BigEnergyPickup] = "BigEnergyPickup",

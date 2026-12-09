@@ -12,21 +12,21 @@ namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 public sealed partial class CeresRidleyColorCatalog
 {
     /// <summary>The installed start colours: the door's, the container's and the Baby's.</summary>
-    private readonly InstalledColourRows start;
+    private readonly ColourRows start;
     /// <summary>The installed eye-fade shades.</summary>
-    private readonly InstalledColourRows eyeFade;
+    private readonly ColourRows eyeFade;
     /// <summary>The installed body-fade shades.</summary>
-    private readonly InstalledColourRows bodyFade;
+    private readonly ColourRows bodyFade;
     /// <summary>The installed health bands.</summary>
-    private readonly InstalledKeyedColourRows<RidleyHealthShade> health;
+    private readonly KeyedColourRows<RidleyHealthShade> health;
     /// <summary>The installed alarm steps.</summary>
-    private readonly InstalledColourRows alarm;
+    private readonly ColourRows alarm;
     /// <summary>The installed retreat background colours.</summary>
-    private readonly InstalledColourRows retreatBg;
+    private readonly ColourRows retreatBg;
     /// <summary>The installed retreat shared colours.</summary>
-    private readonly InstalledColourRows retreatShared;
+    private readonly ColourRows retreatShared;
     /// <summary>Each Baby shade's installed colours.</summary>
-    private readonly Dictionary<CeresBabyShade, InstalledColourRows> baby;
+    private readonly Dictionary<CeresBabyShade, ColourRows> baby;
 
     /// <summary>Keeps every complete installed colour family.</summary>
     /// <param name="start">The start colours.</param>
@@ -40,21 +40,21 @@ public sealed partial class CeresRidleyColorCatalog
     internal CeresRidleyColorCatalog(RgbColor[] start, RgbColor[][] eyeFade, RgbColor[][] bodyFade, IReadOnlyDictionary<RidleyHealthShade, RgbColor[]> health,
         RgbColor[][] alarm, CeresRidleyRetreatColours retreat, CeresBabyShadeColours baby)
     {
-        this.start = new InstalledColourRows(start, CeresRidleyColorFormat.StartColorCount, "Ceres Ridley start");
-        this.eyeFade = new InstalledColourRows(eyeFade, CeresRidleyColorFormat.EyeFadeShadeCount,
+        this.start = new ColourRows(start, CeresRidleyColorFormat.StartColorCount, "Ceres Ridley start");
+        this.eyeFade = new ColourRows(eyeFade, CeresRidleyColorFormat.EyeFadeShadeCount,
             CeresRidleyColorFormat.EyeFadeColorCount, "Ceres Ridley eye fade");
-        this.bodyFade = new InstalledColourRows(bodyFade, RidleyShadeDefinitions.BodyFadeShadeCount,
+        this.bodyFade = new ColourRows(bodyFade, RidleyShadeDefinitions.BodyFadeShadeCount,
             CeresRidleyColorFormat.BodyFadeColorCount, "Ceres Ridley body fade");
-        this.health = new InstalledKeyedColourRows<RidleyHealthShade>(health, RidleyHealthShadeDefinitions.LeastHurtFirst,
+        this.health = new KeyedColourRows<RidleyHealthShade>(health, RidleyHealthShadeDefinitions.LeastHurtFirst,
             CeresRidleyColorFormat.HealthColorCount, "Ceres Ridley health");
-        this.alarm = new InstalledColourRows(alarm, CeresRidleyColorFormat.AlarmStepCount,
+        this.alarm = new ColourRows(alarm, CeresRidleyColorFormat.AlarmStepCount,
             CeresRidleyColorFormat.AlarmColorCount, "Ceres Ridley alarm");
         Ensure.NotNull(retreat);
-        retreatBg = new InstalledColourRows(retreat.Background, CeresRidleyColorFormat.RetreatBgColorCount, "Ceres Ridley retreat BG");
-        retreatShared = new InstalledColourRows(retreat.Shared, CeresRidleyColorFormat.RetreatSharedColorCount,
+        retreatBg = new ColourRows(retreat.Background, CeresRidleyColorFormat.RetreatBgColorCount, "Ceres Ridley retreat BG");
+        retreatShared = new ColourRows(retreat.Shared, CeresRidleyColorFormat.RetreatSharedColorCount,
             "Ceres Ridley retreat shared");
         this.baby = Enum.GetValues<CeresBabyShade>().ToDictionary(shade => shade,
-            shade => new InstalledColourRows(baby.Of(shade), CeresRidleyColorFormat.BabyColorCount, $"Ceres Ridley Baby {shade}"));
+            shade => new ColourRows(baby.Of(shade), CeresRidleyColorFormat.BabyColorCount, $"Ceres Ridley Baby {shade}"));
     }
 
     /// <summary>One of the fifteen installed colours of Ridley's retreat background.</summary>
@@ -81,7 +81,7 @@ public sealed partial class CeresRidleyColorCatalog
 
     /// <summary>One installed colour of a Baby shade.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The shade is undefined or the colour is outside it.</exception>
-    internal RgbColor ResolveBaby(CeresBabyShade shade, int color) => baby.TryGetValue(shade, out InstalledColourRows? colours)
+    internal RgbColor ResolveBaby(CeresBabyShade shade, int color) => baby.TryGetValue(shade, out ColourRows? colours)
         ? colours.Colour(color)
         : throw new ArgumentOutOfRangeException(nameof(shade), shade, "Undefined Ceres Baby shade.");
 }

@@ -32,7 +32,7 @@ public static partial class RoomObjectDownwardGateFrames
         RoomObjectFrameExtractor.DrawFamily("Downward gate", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates the column open, lowering and closed, followed by four left/right trigger color pairs.</summary>

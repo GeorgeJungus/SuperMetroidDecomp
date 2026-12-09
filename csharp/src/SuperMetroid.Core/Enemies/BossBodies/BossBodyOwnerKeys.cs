@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Enemies.BossBodies;
 internal static partial class BossBodyOwnerKeys
 {
     /// <summary>Each BossBodyOwner member's installed key.</summary>
-    internal static InstalledKeys<BossBodyOwner> Installed { get; } = new(new Dictionary<BossBodyOwner, string>
+    internal static WrittenKeys<BossBodyOwner> Written { get; } = new(new Dictionary<BossBodyOwner, string>
     {
         [BossBodyOwner.Kraid] = "Kraid",
         [BossBodyOwner.Phantoon] = "Phantoon",

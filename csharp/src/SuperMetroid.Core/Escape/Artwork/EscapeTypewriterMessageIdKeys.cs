@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Escape.Artwork;
 internal static partial class EscapeTypewriterMessageIdKeys
 {
     /// <summary>Each EscapeTypewriterMessageId member's installed key.</summary>
-    internal static InstalledKeys<EscapeTypewriterMessageId> Installed { get; } = new(new Dictionary<EscapeTypewriterMessageId, string>
+    internal static WrittenKeys<EscapeTypewriterMessageId> Written { get; } = new(new Dictionary<EscapeTypewriterMessageId, string>
     {
         [EscapeTypewriterMessageId.Ceres] = "Ceres",
         [EscapeTypewriterMessageId.Zebes] = "Zebes",

@@ -12,7 +12,7 @@ public static partial class RoomObjectMaridiaElevatubeFrames
         RoomObjectFrameExtractor.DrawFamily("Maridia elevatube", AllDraws, DrawVisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Stable asset identity assigned to the elevatube's one-block artwork.</summary>

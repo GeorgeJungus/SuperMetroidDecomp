@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Title;
 internal static partial class TitleCardKeys
 {
     /// <summary>Each TitleCard member's installed key.</summary>
-    internal static InstalledKeys<TitleCard> Installed { get; } = new(new Dictionary<TitleCard, string>
+    internal static WrittenKeys<TitleCard> Written { get; } = new(new Dictionary<TitleCard, string>
     {
         [TitleCard.Year] = "Year",
         [TitleCard.Nintendo] = "Nintendo",

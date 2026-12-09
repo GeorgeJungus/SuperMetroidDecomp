@@ -207,7 +207,7 @@ internal sealed partial class SamusAnimationLayout
 
     /// <summary>A decoded cue value's step as the installation holds it, the frames it selects named in <paramref name="animation"/>.</summary>
     private static SamusOverreadDocument.CueValueStep Named(SamusPoseAnimation animation, SamusAnimationCueValueDecoding.DecodedStep step) =>
-        new(CueValueStepKindKeys.Installed.Of(step.Kind), step.Ticks,
+        new(CueValueStepKindKeys.Written.Of(step.Kind), step.Ticks,
             step.Frames is { } frames
                 ? [.. frames.Select(frame => frame >= 0
                     ? animation.NameOf(FrameAt(animation, frame))

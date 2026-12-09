@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 internal static partial class RoomSoundKeys
 {
     /// <summary>Each RoomSound member's installed key.</summary>
-    internal static InstalledKeys<RoomSound> Installed { get; } = new(new Dictionary<RoomSound, string>
+    internal static WrittenKeys<RoomSound> Written { get; } = new(new Dictionary<RoomSound, string>
     {
         [RoomSound.LowHealthBeep] = "LowHealthBeep",
         [RoomSound.SpeedBooster] = "SpeedBooster",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 internal static partial class EndingExplosionPictureKeys
 {
     /// <summary>Each EndingExplosionPicture member's installed key.</summary>
-    internal static InstalledKeys<EndingExplosionPicture> Installed { get; } = new(new Dictionary<EndingExplosionPicture, string>
+    internal static WrittenKeys<EndingExplosionPicture> Written { get; } = new(new Dictionary<EndingExplosionPicture, string>
     {
         [EndingExplosionPicture.WideExplosion] = "WideExplosion",
         [EndingExplosionPicture.ConcentricExplosion] = "ConcentricExplosion",

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class ProjectileSpriteGroupKeys
 {
     /// <summary>Each ProjectileSpriteGroup member's installed key.</summary>
-    internal static InstalledKeys<ProjectileSpriteGroup> Installed { get; } = new(new Dictionary<ProjectileSpriteGroup, string>
+    internal static WrittenKeys<ProjectileSpriteGroup> Written { get; } = new(new Dictionary<ProjectileSpriteGroup, string>
     {
         [ProjectileSpriteGroup.Power] = "Power",
         [ProjectileSpriteGroup.Plasma] = "Plasma",

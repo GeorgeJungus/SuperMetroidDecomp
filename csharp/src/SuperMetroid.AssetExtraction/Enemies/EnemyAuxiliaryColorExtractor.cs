@@ -18,7 +18,7 @@ internal static partial class EnemyAuxiliaryColorExtractor
     /// <remarks>Reads each family's native row stride, including the sidehopper's fifteen supplied colors per sixteen-word row. Runtime AI retains frame selection and cadence.</remarks>
     internal static EnemyAuxiliaryColorCatalog Decode(ISnesAddressSpace bus)
     {
-        var palettes = new Dictionary<EnemyAuxiliaryPalette, InstalledColourRows>();
+        var palettes = new Dictionary<EnemyAuxiliaryPalette, ColourRows>();
         IImportCartridgeSource cartridge = bus;
         foreach (EnemyAuxiliaryPaletteDefinition definition in EnemyAuxiliaryColorDefinitions.All)
         {
@@ -31,7 +31,7 @@ internal static partial class EnemyAuxiliaryColorExtractor
                     rows[frame][color] = RgbColor.FromWordIgnoringTopBit(RomDataReader.ReadWordFixedBank(cartridge, stored.FirstRow.Value +
                         (frame * stored.RowStrideColors + color) * sizeof(ushort)));
             }
-            palettes.Add(definition.Id, new InstalledColourRows(rows, definition.FrameCount, definition.ColorCount, $"Palette {definition.Id}"));
+            palettes.Add(definition.Id, new ColourRows(rows, definition.FrameCount, definition.ColorCount, $"Palette {definition.Id}"));
         }
         return new EnemyAuxiliaryColorCatalog(palettes);
     }

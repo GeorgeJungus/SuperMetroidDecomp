@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 internal static partial class EndingTypedTextKeys
 {
     /// <summary>Each EndingTypedText member's installed key.</summary>
-    internal static InstalledKeys<EndingTypedText> Installed { get; } = new(new Dictionary<EndingTypedText, string>
+    internal static WrittenKeys<EndingTypedText> Written { get; } = new(new Dictionary<EndingTypedText, string>
     {
         [EndingTypedText.OperationWas] = "OperationWas",
         [EndingTypedText.CompletedSuccessfully] = "CompletedSuccessfully",

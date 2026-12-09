@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Map;
 internal static partial class MapCellSlopeKeys
 {
     /// <summary>Each MapCellSlope member's installed key.</summary>
-    internal static InstalledKeys<MapCellSlope> Installed { get; } = new(new Dictionary<MapCellSlope, string>
+    internal static WrittenKeys<MapCellSlope> Written { get; } = new(new Dictionary<MapCellSlope, string>
     {
         [MapCellSlope.None] = "None",
         [MapCellSlope.RightwardFloorLow] = "RightwardFloorLow",

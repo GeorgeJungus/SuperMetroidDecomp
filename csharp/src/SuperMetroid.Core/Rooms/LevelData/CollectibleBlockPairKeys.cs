@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class CollectibleBlockPairKeys
 {
     /// <summary>Each block pair's installed key.</summary>
-    internal static InstalledKeys<CollectibleBlockPairs.Pair> Installed { get; } = new(new Dictionary<CollectibleBlockPairs.Pair, string>
+    internal static WrittenKeys<CollectibleBlockPairs.Pair> Written { get; } = new(new Dictionary<CollectibleBlockPairs.Pair, string>
     {
         [CollectibleBlockPairs.Pair.Solid] = "Solid",
         [CollectibleBlockPairs.Pair.FirstDoor] = "FirstDoor",

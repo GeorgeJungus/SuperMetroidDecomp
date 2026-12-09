@@ -28,7 +28,7 @@ internal static partial class SamusBodyArtworkDecoder
         Ensure.NotNull(bus);
         SamusShownFrames shown = new SamusShownFrameAnalysis(SamusAnimationLayout.Read(bus)).Installed();
         SamusBodyDecoded decoded = SamusBodyTableDecoding.Decode(bus, shown, out IReadOnlyDictionary<SamusBodyPicture, SamusBodyTileTransfer> transfers);
-        InstalledSamusDeathPalettes deathPalettes = SamusDeathPaletteExtractor.Decode(bus);
+        SamusDeathPalettes deathPalettes = SamusDeathPaletteExtractor.Decode(bus);
         SamusArmCannonSourceArtwork armCannon = SamusArmCannonArtworkExtractor.Decode(bus);
         SamusBodyCharacterArtwork characters = SamusBodyCharacterArtwork.Create(
             decoded.Parts(SamusAtmosphericArtworkExtractor.Decode(bus), deathPalettes.Steps, armCannon), transfers);

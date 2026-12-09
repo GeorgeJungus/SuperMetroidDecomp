@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Areas.Ceres;
 internal static partial class CeresElevatorArrivalPoseKeys
 {
     /// <summary>Each CeresElevatorArrivalPose member's installed key.</summary>
-    internal static InstalledKeys<CeresElevatorArrivalPose> Installed { get; } = new(new Dictionary<CeresElevatorArrivalPose, string>
+    internal static WrittenKeys<CeresElevatorArrivalPose> Written { get; } = new(new Dictionary<CeresElevatorArrivalPose, string>
     {
         [CeresElevatorArrivalPose.PadUnlit] = "PadUnlit",
         [CeresElevatorArrivalPose.PadLit] = "PadLit",

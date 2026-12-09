@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -44,7 +44,7 @@ public sealed partial class EngineAssetWriter
     /// <exception cref="InvalidDataException">The installation keeps no body of that boss.</exception>
     private BossBody CutBossBody(string boss, string folder)
     {
-        const string family = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string family = AssetFamilyNames.BossBodySheetDirectoryName;
         var frames = new Dictionary<string, (string Picture, int X, int Y)>(StringComparer.Ordinal);
         foreach ((string frame, string picture, int x, int y) in _sheets.BossBodyFrames(boss))
             frames[frame] = (picture, x, y);

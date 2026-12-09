@@ -13,7 +13,7 @@ public static partial class RoomObjectStationFrames
         RoomObjectFrameExtractor.DrawFamily("Station", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw list of <paramref name="draw"/>, which must be one of the station draws.</summary>
@@ -43,7 +43,7 @@ public static partial class RoomObjectStationFrames
     /// arms' states. These are identity selections, independent of the terrain. Only complete lists have IDs.
     /// </summary>
     internal static string VisualId(RoomObjectDraw request) =>
-        StationDrawKeys.Installed.Of(RoomObjectDrawIdentity.FrameOf<StationDraw>(request, "station draw list"));
+        StationDrawKeys.Written.Of(RoomObjectDrawIdentity.FrameOf<StationDraw>(request, "station draw list"));
 
     /// <summary>Calculates the twenty complete station lists in published enumeration order.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

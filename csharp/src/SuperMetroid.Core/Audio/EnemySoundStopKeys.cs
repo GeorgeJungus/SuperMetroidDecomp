@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 internal static partial class EnemySoundStopKeys
 {
     /// <summary>Each EnemySoundStop member's installed key.</summary>
-    internal static InstalledKeys<EnemySoundStop> Installed { get; } = new(new Dictionary<EnemySoundStop, string>
+    internal static WrittenKeys<EnemySoundStop> Written { get; } = new(new Dictionary<EnemySoundStop, string>
     {
         [EnemySoundStop.Any] = "Any",
         [EnemySoundStop.Elevatube] = "Elevatube",

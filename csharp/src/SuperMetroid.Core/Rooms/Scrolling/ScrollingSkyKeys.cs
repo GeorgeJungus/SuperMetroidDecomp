@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.Scrolling;
 internal static partial class ScrollingSkyKeys
 {
     /// <summary>Each ScrollingSky member's installed key.</summary>
-    internal static InstalledKeys<ScrollingSky> Installed { get; } = new(new Dictionary<ScrollingSky, string>
+    internal static WrittenKeys<ScrollingSky> Written { get; } = new(new Dictionary<ScrollingSky, string>
     {
         [ScrollingSky.Land] = "Land",
         [ScrollingSky.Ocean] = "Ocean",

@@ -127,7 +127,7 @@ internal sealed partial class EngineEnemy
     {
         // They lie under the set's folder, and so flash in the colours written for the set (ShadedSet): what it spawns
         // is drawn in its own colours, and the sheet they are cut from holds other things' colours beside.
-        _sheets.CutSpawnedShade(_tree, $"{Folder}{after}/{name}", EnemyDefinitionIdKeys.Installed.Of(_id), frames.Select(EnemySheetDefinitions.ProjectileFrameName), shade);
+        _sheets.CutSpawnedShade(_tree, $"{Folder}{after}/{name}", EnemyDefinitionIdKeys.Written.Of(_id), frames.Select(EnemySheetDefinitions.ProjectileFrameName), shade);
         return this;
     }
 }

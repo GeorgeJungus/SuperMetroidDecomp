@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Input;
 internal static partial class ControllerActionKeys
 {
     /// <summary>Each ControllerAction member's installed key.</summary>
-    internal static InstalledKeys<ControllerAction> Installed { get; } = new(new Dictionary<ControllerAction, string>
+    internal static WrittenKeys<ControllerAction> Written { get; } = new(new Dictionary<ControllerAction, string>
     {
         [ControllerAction.Shoot] = "Shoot",
         [ControllerAction.Jump] = "Jump",

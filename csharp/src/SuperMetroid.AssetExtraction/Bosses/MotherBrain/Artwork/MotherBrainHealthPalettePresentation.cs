@@ -7,14 +7,14 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 public sealed partial class MotherBrainHealthPalettePresentation
 {
     /// <summary>The installed body and brain colors across four health bands.</summary>
-    internal readonly InstalledKeyedColourRows<MotherBrainHealthBand> body;
+    internal readonly KeyedColourRows<MotherBrainHealthBand> body;
     /// <summary>The installed rear-leg colors across four health bands.</summary>
-    internal readonly InstalledKeyedColourRows<MotherBrainHealthBand> backLegs;
+    internal readonly KeyedColourRows<MotherBrainHealthBand> backLegs;
 
     /// <summary>Keeps both complete installed colour sets.</summary>
     /// <param name="body">Each health band's body and brain colours.</param>
     /// <param name="backLegs">Each health band's rear-leg colours.</param>
-    internal MotherBrainHealthPalettePresentation(InstalledKeyedColourRows<MotherBrainHealthBand> body, InstalledKeyedColourRows<MotherBrainHealthBand> backLegs)
+    internal MotherBrainHealthPalettePresentation(KeyedColourRows<MotherBrainHealthBand> body, KeyedColourRows<MotherBrainHealthBand> backLegs)
     {
         this.body = body;
         this.backLegs = backLegs;

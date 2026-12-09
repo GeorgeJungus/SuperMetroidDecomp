@@ -4,7 +4,7 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>One frame in a sprite sheet manifest as the import composes it; the installed manifest keeps it as an <see cref="InstalledSheetFrameDocument"/> (#1544).</summary>
+/// <summary>One frame in a sprite sheet manifest as the import composes it; the installed manifest keeps it as an <see cref="ConvertedSheetFrameDocument"/> (#1544).</summary>
 public sealed partial record SpriteSheetFrameDocument
 {
     /// <summary>The frame rectangle's top-left pixel on the sheet.</summary>

@@ -678,7 +678,7 @@ internal sealed partial class EnemySheetShades
     /// <summary>The ice beam's colours, which a frozen enemy shows.</summary>
     private RgbColor[] FrozenColours()
     {
-        InstalledBeamPalettes beams = inputs.BeamPalettes;
+        BeamPaletteSet beams = inputs.BeamPalettes;
         return Frame(LoadedSetColours.RowColours, colour => beams.ColourOf(SamusBeamCombination.Ice, colour));
     }
 

@@ -22,5 +22,5 @@ public static partial class IntroEyeTilemapFormat
         [IntroEyeFrame.Open, IntroEyeFrame.HalfOpen, IntroEyeFrame.Closed, IntroEyeFrame.Deadpan];
 
     /// <summary>The document's identity of the drawing of <paramref name="eye"/>, spelled from its installed key.</summary>
-    internal static string FrameId(IntroEyeFrame eye) => $"eye-{IntroEyeFrameKeys.Installed.Of(eye)}";
+    internal static string FrameId(IntroEyeFrame eye) => $"eye-{IntroEyeFrameKeys.Written.Of(eye)}";
 }

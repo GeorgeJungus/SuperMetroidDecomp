@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 internal static partial class CinematicSpritePoseKeys
 {
     /// <summary>Each CinematicSpritePose member's installed key.</summary>
-    internal static InstalledKeys<CinematicSpritePose> Installed { get; } = new(new Dictionary<CinematicSpritePose, string>
+    internal static WrittenKeys<CinematicSpritePose> Written { get; } = new(new Dictionary<CinematicSpritePose, string>
     {
         [CinematicSpritePose.MotherBrainPulseLow] = "MotherBrainPulseLow",
         [CinematicSpritePose.MotherBrainPulseMiddle] = "MotherBrainPulseMiddle",

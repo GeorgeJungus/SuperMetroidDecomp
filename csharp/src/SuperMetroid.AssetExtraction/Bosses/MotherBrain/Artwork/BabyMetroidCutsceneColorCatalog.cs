@@ -8,9 +8,9 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 public sealed partial class BabyMetroidCutsceneColorCatalog
 {
     /// <summary>The installed initial image.</summary>
-    private readonly InstalledColourRows initial;
+    private readonly ColourRows initial;
     /// <summary>The installed fade images, the first displayed fade image first.</summary>
-    private readonly InstalledColourRows fade;
+    private readonly ColourRows fade;
 
     /// <summary>Keeps the complete installed initial image and fade images.</summary>
     /// <param name="initial">The initial image's colours.</param>
@@ -18,8 +18,8 @@ public sealed partial class BabyMetroidCutsceneColorCatalog
     /// <exception cref="InvalidDataException">An image or a colour is missing.</exception>
     internal BabyMetroidCutsceneColorCatalog(RgbColor[] initial, RgbColor[][] fade)
     {
-        this.initial = new InstalledColourRows(initial, BabyMetroidCutsceneColorFormat.InitialColorCount, "Cutscene Baby initial");
-        this.fade = new InstalledColourRows(fade, BabyMetroidCutsceneColorDefinitions.FadeFrameCount,
+        this.initial = new ColourRows(initial, BabyMetroidCutsceneColorFormat.InitialColorCount, "Cutscene Baby initial");
+        this.fade = new ColourRows(fade, BabyMetroidCutsceneColorDefinitions.FadeFrameCount,
             BabyMetroidCutsceneColorFormat.FadeColorCount, "Cutscene Baby fade");
     }
 

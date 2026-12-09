@@ -35,7 +35,7 @@ public sealed partial class SamusArmCannonSourceArtwork
     public SamusArmCannonDescriptors Descriptors { get; }
 
     /// <summary>Where each pose draws the cover, as its descriptor reads it over the whole drawing window.</summary>
-    public InstalledSamusArmCannonArtwork Gameplay => Descriptors.Gameplay;
+    public SamusArmCannonArtwork Gameplay => Descriptors.Gameplay;
 
     /// <summary>
     /// The placements the poses show (#1638): each pose's drawing order and directions, and its cover's displacement

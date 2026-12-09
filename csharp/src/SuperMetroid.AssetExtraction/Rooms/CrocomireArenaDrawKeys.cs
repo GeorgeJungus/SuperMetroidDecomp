@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class CrocomireArenaDrawKeys
 {
     /// <summary>Each CrocomireArenaMutation member's installed key.</summary>
-    internal static InstalledKeys<CrocomireArenaMutation> Installed { get; } = new(new Dictionary<CrocomireArenaMutation, string>
+    internal static WrittenKeys<CrocomireArenaMutation> Written { get; } = new(new Dictionary<CrocomireArenaMutation, string>
     {
         [CrocomireArenaMutation.ClearBridge] = "clear-bridge",
         [CrocomireArenaMutation.CrumbleBridgeBlock] = "crumble-bridge-block",

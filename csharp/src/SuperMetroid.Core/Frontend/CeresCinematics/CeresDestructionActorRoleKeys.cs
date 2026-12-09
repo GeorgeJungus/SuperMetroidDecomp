@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 internal static partial class CeresDestructionActorRoleKeys
 {
     /// <summary>Each CeresDestructionActorRole member's installed key.</summary>
-    internal static InstalledKeys<CeresDestructionActorRole> Installed { get; } = new(new Dictionary<CeresDestructionActorRole, string>
+    internal static WrittenKeys<CeresDestructionActorRole> Written { get; } = new(new Dictionary<CeresDestructionActorRole, string>
     {
         [CeresDestructionActorRole.LargeAsteroids] = "LargeAsteroids",
         [CeresDestructionActorRole.SmallAsteroids] = "SmallAsteroids",

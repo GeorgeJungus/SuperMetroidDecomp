@@ -16,7 +16,7 @@ public static partial class CrystalFlashColorExtractor
 
     /// <summary>The ten body frames' colours and the six bubble frames', in the order the game plays them.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledCrystalFlashColors Decode(ISnesAddressSpace bus) => new(
+    internal static CrystalFlashColors Decode(ISnesAddressSpace bus) => new(
         [.. Enumerable.Range(0, CrystalFlashColorFormat.BodyFrameCount).Select(frame =>
             CartridgeColours.RowAsShown(bus, BodyAddress(bus, frame), CrystalFlashColorFormat.BodyColorCount))],
         [.. Enumerable.Range(0, CrystalFlashColorFormat.BubbleFrameCount).Select(frame =>

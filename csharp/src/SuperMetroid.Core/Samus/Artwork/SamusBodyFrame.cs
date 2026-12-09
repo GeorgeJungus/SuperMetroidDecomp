@@ -15,5 +15,5 @@ public readonly partial record struct SamusBodyFrame(SamusPoseId Pose, SamusAnim
     /// The picture's name on the body sheet: its pose and its frame's name in the pose's animation, the segment and the frame
     /// within it, as the installation names it (#2048).
     /// </summary>
-    public string Name => $"{SamusPoseIdKeys.Installed.Of(Pose)}.{SamusAnimationDelays.AnimationForPose(Pose).NameOf(PictureFrame)}";
+    public string Name => $"{SamusPoseIdKeys.Written.Of(Pose)}.{SamusAnimationDelays.AnimationForPose(Pose).NameOf(PictureFrame)}";
 }

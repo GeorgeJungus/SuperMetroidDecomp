@@ -16,7 +16,7 @@ public static partial class WorkRobotPaletteCycleExtractor
     /// <summary>The four colours of each of the cycle's six records.</summary>
     /// <param name="bus">The cartridge.</param>
     /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
-    internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => new(new InstalledColourRows(
+    internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => new(new ColourRows(
         [.. Enumerable.Range(0, WorkRobotGlowAnimations.Cycle.Count).Select(frame => CartridgeColours.Row(bus,
             EnemySourceDefinitions.WorkRobotPaletteCycleRecords + frame * CycleRecordBytes, WorkRobotPaletteDefinitions.ColorCount,
             "Work Robot"))],

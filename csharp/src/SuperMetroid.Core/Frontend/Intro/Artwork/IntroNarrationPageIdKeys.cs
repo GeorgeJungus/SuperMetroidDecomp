@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 internal static partial class IntroNarrationPageIdKeys
 {
     /// <summary>Each IntroNarrationPageId member's installed key.</summary>
-    internal static InstalledKeys<IntroNarrationPageId> Installed { get; } = new(new Dictionary<IntroNarrationPageId, string>
+    internal static WrittenKeys<IntroNarrationPageId> Written { get; } = new(new Dictionary<IntroNarrationPageId, string>
     {
         [IntroNarrationPageId.ZebesBattle] = "ZebesBattle",
         [IntroNarrationPageId.HatchedLarva] = "HatchedLarva",

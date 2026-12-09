@@ -10,11 +10,11 @@ public sealed partial class EnemyAuxiliaryColorCatalog
     /// Each family's installed colour frames: the mirrored eight-frame face-block glow sequence, the Sidehopper drain
     /// stages with its corpse colors, and Golden Torizo's eight body and eight rear-belly health bands.
     /// </summary>
-    private readonly Dictionary<EnemyAuxiliaryPalette, InstalledColourRows> families;
+    private readonly Dictionary<EnemyAuxiliaryPalette, ColourRows> families;
 
     /// <summary>Keeps every family's complete installed frames.</summary>
     /// <param name="families">Each family's frames, as installed.</param>
-    internal EnemyAuxiliaryColorCatalog(Dictionary<EnemyAuxiliaryPalette, InstalledColourRows> families) => this.families = families;
+    internal EnemyAuxiliaryColorCatalog(Dictionary<EnemyAuxiliaryPalette, ColourRows> families) => this.families = families;
 
     /// <summary>Resolves one installed RGB5 word from the face-block glow, sidehopper drain/corpse, or Golden Torizo health bands without advancing timers, choosing health bands, or writing the palette.</summary>
     /// <param name="palette">One of the four installed auxiliary-palette identities.</param>
@@ -25,7 +25,7 @@ public sealed partial class EnemyAuxiliaryColorCatalog
 
     /// <summary>The installed frames of <paramref name="palette"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The palette is not one of the four installed families.</exception>
-    internal InstalledColourRows Family(EnemyAuxiliaryPalette palette) => families.TryGetValue(palette, out InstalledColourRows? family)
+    internal ColourRows Family(EnemyAuxiliaryPalette palette) => families.TryGetValue(palette, out ColourRows? family)
         ? family
         : throw new ArgumentOutOfRangeException(nameof(palette));
 }

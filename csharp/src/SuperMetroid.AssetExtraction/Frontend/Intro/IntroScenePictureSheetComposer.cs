@@ -43,7 +43,7 @@ internal static partial class IntroScenePictureSheetComposer
 
     /// <summary>Composes the sheet from the installed intro artwork, the fight lights' records coloured from <paramref name="paletteFx"/>.</summary>
     /// <exception cref="InvalidDataException">A fight lights record has no installed colour, or writes past the lights' set.</exception>
-    internal static ComposedSpriteSheet Compose(ImportIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx)
+    internal static ComposedSpriteSheet Compose(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx)
     {
         Ensure.NotNull(intro);
         Ensure.NotNull(paletteFx);
@@ -56,7 +56,7 @@ internal static partial class IntroScenePictureSheetComposer
         int height = ((Pages.Count + 1) * cells + eye.Y) * CharacterPixels;
         var canvas = new RoomTileCanvas(new Extent16<ImagePixels>(checked((ushort)width), checked((ushort)height)));
         var frames = new Dictionary<string, SpriteSheetFrameDocument>(StringComparer.Ordinal);
-        ImportIntroCinematicArtwork sources = intro;
+        DecodedIntroCinematicArtwork sources = intro;
         ReadOnlySpan<BackgroundTile> pageTiles = sources.BackgroundPages.Span;
         for (int place = 0; place < Pages.Count; place++)
         {

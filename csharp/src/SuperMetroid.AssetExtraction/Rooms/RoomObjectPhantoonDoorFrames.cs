@@ -22,7 +22,7 @@ public static partial class RoomObjectPhantoonDoorFrames
         new("Phantoon door", Layouts());
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledPhantoonDoorFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static PhantoonDoorFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -41,7 +41,7 @@ public static partial class RoomObjectPhantoonDoorFrames
             RoomBlockShape shape = described;
             RoomObjectShapeRun[] columns = [.. shape.Cells.Select(cell => cell.Cell.X).Distinct().Order().Select(column =>
                 RoomObjectShapeRun.Column(new(column, 0), shape.Cells.Count(cell => cell.Cell.X == column)))];
-            layouts.Add(new(frame, RoomObjectFrameLayout.Of(draw, shape, columns), PhantoonDoorDrawKeys.Installed.Of(frame)));
+            layouts.Add(new(frame, RoomObjectFrameLayout.Of(draw, shape, columns), PhantoonDoorDrawKeys.Written.Of(frame)));
         }
         return layouts;
     }

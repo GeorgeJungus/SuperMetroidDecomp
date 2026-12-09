@@ -3,7 +3,7 @@ using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Frontend.Map;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus.Colours;
@@ -26,8 +26,8 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <param name="ArmCannonCover">The arm cannon's cover characters, bound to its installed placement.</param>
 /// <param name="ShadeSources">The colour tables her shades are pre-coloured from.</param>
 /// <param name="ShownFrames">The installed frames her body can show in each pose and the picture each draws, which decide the frames the body sheet pictures (#2048).</param>
-internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projectiles, SpriteArtwork StandardObjects,
-    GameplayBasePalette Palettes, ImportIntroCinematicArtwork Intro, SamusBodyCharacterArtwork SamusBody,
+internal sealed partial record SamusSheetInputs(DecodedProjectileArtwork Projectiles, SpriteArtwork StandardObjects,
+    GameplayBasePalette Palettes, DecodedIntroCinematicArtwork Intro, SamusBodyCharacterArtwork SamusBody,
     SamusDeathTileAtlas DeathTiles, SamusArmCannonCoverCharacters ArmCannonCover, SamusShadeSources ShadeSources,
     SuperMetroid.Core.Samus.Drawing.SamusShownFrames ShownFrames)
 {
@@ -36,10 +36,10 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
     {
         Ensure.NotNull(cartridge);
         SamusBodyDecode samusBody = cartridge.SamusBody;
-        ImportProjectileArtwork projectiles = cartridge.Projectiles;
+        DecodedProjectileArtwork projectiles = cartridge.Projectiles;
         GameplayBasePalette palettes = cartridge.GameplayBasePalettes;
-        ImportIntroCinematicArtwork intro = cartridge.Intro;
-        ImportAreaMapPresentation maps = cartridge.Maps;
+        DecodedIntroCinematicArtwork intro = cartridge.Intro;
+        DecodedAreaMapPresentation maps = cartridge.Maps;
         SamusMapColourTables tables = maps.SamusColours;
         var sources = new SamusShadeSources(
             palettes.Starting,

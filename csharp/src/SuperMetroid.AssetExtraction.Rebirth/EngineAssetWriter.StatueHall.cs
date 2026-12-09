@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -72,11 +72,11 @@ public sealed partial class EngineAssetWriter
         TilesetDefinition tileset = RoomTilesets.Get(hall.GraphicsSet);
         string imageSheet = BackdropSheet(hall) ?? throw new InvalidDataException("The statue hall has no background picture of its own.");
         string blockSheet = RoomBlockSheet.NameOf(tileset);
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.TourianStatue);
+        string spawner = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.TourianStatue);
         string entrance = TourianStatueShades.Entrance.Key;
 
         // The floor: clear when the way was opened before; crumbling away row by row as it opens.
-        const string access = GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName;
+        const string access = AssetFamilyNames.RoomObjectTourianAccessVisualDirectoryName;
         static (string Frame, RoomBlockShape Shape) FloorDrawn(RoomObjectDraw draw) => draw switch
         {
             RoomObjectFrameDraw<TourianAccessDraws.CrumbleDraw> crumbling =>
@@ -130,7 +130,7 @@ public sealed partial class EngineAssetWriter
                     _ => throw new InvalidDataException($"The statue has a sprite figure this does not know: {sprite}."),
                 });
                 EnemyProjectileFrameId figure = sprite == TourianSpriteStatue.Phantoon ? EnemyProjectileFrameId.TourianStatuePhantoon : EnemyProjectileFrameId.TourianStatueRidley;
-                string artwork = EncounterArtworkKeys.Installed.Of(TourianSpriteStatueEyeLookDefinitions.Encounters[sprite]);
+                string artwork = EncounterArtworkKeys.Written.Of(TourianSpriteStatueEyeLookDefinitions.Encounters[sprite]);
                 string Frame(Look look) => $"{EnemySheetDefinitions.ProjectileFrameName(figure)}|{artwork}={TourianSpriteStatueEyeLookDefinitions.LookNames[look]}";
                 string[] looks = [.. Enum.GetValues<Look>().Select(Frame)];
 

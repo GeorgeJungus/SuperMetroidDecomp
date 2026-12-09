@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend;
 internal static partial class YesNoChoiceKeys
 {
     /// <summary>Each YesNoChoice member's installed key.</summary>
-    internal static InstalledKeys<YesNoChoice> Installed { get; } = new(new Dictionary<YesNoChoice, string>
+    internal static WrittenKeys<YesNoChoice> Written { get; } = new(new Dictionary<YesNoChoice, string>
     {
         [YesNoChoice.Yes] = "Yes",
         [YesNoChoice.No] = "No",

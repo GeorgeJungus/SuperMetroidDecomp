@@ -56,7 +56,7 @@ internal static partial class EndingArtworkDecoder
     }
 
     /// <summary>The ending's object pages, tilemaps and sprite families.</summary>
-    internal static ImportEndingObjectArtwork Objects(ISnesAddressSpace bus)
+    internal static DecodedEndingObjectArtwork Objects(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var parts = new EndingObjectArtworkParts
@@ -72,7 +72,7 @@ internal static partial class EndingArtworkDecoder
             RewardSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingReward, EndingRewardSpriteDefinitions.Frames),
             LogoSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingLogo, EndingLogoSpriteDefinitions.Frames),
         };
-        return new ImportEndingObjectArtwork(parts, new EndingObjectCharacters(
+        return new DecodedEndingObjectArtwork(parts, new EndingObjectCharacters(
             Sheet(EndingSourceDefinitions.Artwork.EscapeCloudCharacters, EndingObjectArtworkFormat.CloudByteCount),
             Sheet(EndingSourceDefinitions.Artwork.ExplosionObjectCharacters, EndingObjectArtworkFormat.ExplosionByteCount),
             Sheet(EndingSourceDefinitions.Artwork.WaitingForCreditsCharacters, EndingObjectArtworkFormat.RewardByteCount),

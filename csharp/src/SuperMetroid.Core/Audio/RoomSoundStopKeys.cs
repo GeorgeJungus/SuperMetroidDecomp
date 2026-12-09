@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 internal static partial class RoomSoundStopKeys
 {
     /// <summary>Each RoomSoundStop member's installed key.</summary>
-    internal static InstalledKeys<RoomSoundStop> Installed { get; } = new(new Dictionary<RoomSoundStop, string>
+    internal static WrittenKeys<RoomSoundStop> Written { get; } = new(new Dictionary<RoomSoundStop, string>
     {
         [RoomSoundStop.Any] = "Any",
         [RoomSoundStop.SpeedBoosterOrElevator] = "SpeedBoosterOrElevator",

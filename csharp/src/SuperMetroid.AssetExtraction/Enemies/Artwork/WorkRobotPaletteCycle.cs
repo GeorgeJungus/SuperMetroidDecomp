@@ -17,11 +17,11 @@ public sealed partial class WorkRobotPaletteCycle
     private const int FirstGlowInk = 9;
 
     /// <summary>The installed records, one per glow step in the glow's order.</summary>
-    private readonly InstalledColourRows steps;
+    private readonly ColourRows steps;
 
     /// <summary>Keeps the complete installed records.</summary>
     /// <param name="steps">Each glow step's four colours, in the glow's order.</param>
-    internal WorkRobotPaletteCycle(InstalledColourRows steps) => this.steps = steps;
+    internal WorkRobotPaletteCycle(ColourRows steps) => this.steps = steps;
 
     /// <summary>The colours the glow shows <paramref name="place"/> in: the record of every step showing it, which must agree.</summary>
     /// <exception cref="InvalidDataException">Two steps showing the place have different colours, or no step shows it.</exception>

@@ -58,7 +58,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.Shootable;
 
         /// <inheritdoc/>
-        public override string Key => ShootableReactionKeys.Installed.Of(Reaction);
+        public override string Key => ShootableReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);
@@ -72,7 +72,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.Bombable;
 
         /// <inheritdoc/>
-        public override string Key => BombableReactionKeys.Installed.Of(Reaction);
+        public override string Key => BombableReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);
@@ -86,7 +86,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.Special;
 
         /// <inheritdoc/>
-        public override string Key => SpecialBlockReactionKeys.Installed.Of(Reaction);
+        public override string Key => SpecialBlockReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);
@@ -100,7 +100,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.SpecialAir;
 
         /// <inheritdoc/>
-        public override string Key => SpecialAirReactionKeys.Installed.Of(Reaction);
+        public override string Key => SpecialAirReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);
@@ -114,7 +114,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.Spike;
 
         /// <inheritdoc/>
-        public override string Key => SpikeReactionKeys.Installed.Of(Reaction);
+        public override string Key => SpikeReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);
@@ -128,7 +128,7 @@ public abstract partial record BlockReaction
         public override BlockReactionFamily Family => BlockReactionFamily.Grapple;
 
         /// <inheritdoc/>
-        public override string Key => GrappleReactionKeys.Installed.Of(Reaction);
+        public override string Key => GrappleReactionKeys.Written.Of(Reaction);
 
         /// <inheritdoc/>
         public override RoomBlockBehavior Behavior => RoomBlockBehavior.Reacting(Reaction);

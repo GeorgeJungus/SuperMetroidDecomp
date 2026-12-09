@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
 public sealed partial class BotwoonColorCatalog
 {
     /// <summary>The installed health-band colours selected by Botwoon's health.</summary>
-    private readonly InstalledKeyedColourRows<BotwoonHealthBand> health;
+    private readonly KeyedColourRows<BotwoonHealthBand> health;
 
     /// <summary>Keeps the complete installed health bands.</summary>
     /// <param name="health">Every health band's colours, as installed.</param>

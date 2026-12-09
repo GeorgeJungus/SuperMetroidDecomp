@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class BombableReactionKeys
 {
     /// <summary>Each BombableReaction member's installed key.</summary>
-    internal static InstalledKeys<BombableReaction> Installed { get; } = new(new Dictionary<BombableReaction, string>
+    internal static WrittenKeys<BombableReaction> Written { get; } = new(new Dictionary<BombableReaction, string>
     {
         [BombableReaction.RespawningBreak1x1] = "RespawningBreak1x1",
         [BombableReaction.RespawningBreak2x1] = "RespawningBreak2x1",

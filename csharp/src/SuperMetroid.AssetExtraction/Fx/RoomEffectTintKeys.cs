@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Fx;
 internal static partial class RoomEffectTintKeys
 {
     /// <summary>Each RoomEffectTint member's installed key.</summary>
-    internal static InstalledKeys<RoomEffectTint> Installed { get; } = new(new Dictionary<RoomEffectTint, string>
+    internal static WrittenKeys<RoomEffectTint> Written { get; } = new(new Dictionary<RoomEffectTint, string>
     {
         [RoomEffectTint.None] = "none",
         [RoomEffectTint.Lava] = "lava",

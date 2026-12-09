@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Progression;
 internal static partial class SamusEquipmentFlagsKeys
 {
     /// <summary>Each SamusEquipmentFlags member's installed key.</summary>
-    internal static InstalledKeys<SamusEquipmentFlags> Installed { get; } = new(new Dictionary<SamusEquipmentFlags, string>
+    internal static WrittenKeys<SamusEquipmentFlags> Written { get; } = new(new Dictionary<SamusEquipmentFlags, string>
     {
         [SamusEquipmentFlags.None] = "None",
         [SamusEquipmentFlags.VariaSuit] = "VariaSuit",

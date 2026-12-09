@@ -6,8 +6,8 @@ namespace SuperMetroid.AssetExtraction;
 /// The source-generated JSON metadata of every type SuperMetroid.AssetExtraction's documents and reports serialize (#2602), and of
 /// every type they reach, each under its own name; <see cref="AssetExtractionJson"/> binds a call's options to it.
 /// </summary>
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.InstalledSheetDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_InstalledSheetDocument")]
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.InstalledSheetFrameDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_InstalledSheetFrameDocument")]
+[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.ConvertedSheetDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_ConvertedSheetDocument")]
+[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.ConvertedSheetFrameDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_ConvertedSheetFrameDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.PaletteRgb5), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_PaletteRgb5")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.PaletteRgb5[]), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_PaletteRgb5A")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Artwork.PaletteRgb5[][]), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Artwork_PaletteRgb5A_A")]
@@ -21,7 +21,7 @@ namespace SuperMetroid.AssetExtraction;
 [JsonSerializable(typeof(global::SuperMetroid.Core.Spatial.Offset16<global::SuperMetroid.Core.Spatial.ImagePixels>), TypeInfoPropertyName = "SuperMetroid_Core_Spatial_Offset16_SuperMetroid_Core_Spatial_ImagePixels")]
 [JsonSerializable(typeof(global::SuperMetroid.Core.Spatial.Offset16<global::SuperMetroid.Core.Spatial.RoomPixels>), TypeInfoPropertyName = "SuperMetroid_Core_Spatial_Offset16_SuperMetroid_Core_Spatial_RoomPixels")]
 [JsonSerializable(typeof(global::SuperMetroid.Core.Spatial.Position16<global::SuperMetroid.Core.Spatial.ImagePixels>), TypeInfoPropertyName = "SuperMetroid_Core_Spatial_Position16_SuperMetroid_Core_Spatial_ImagePixels")]
-[JsonSerializable(typeof(global::System.Collections.Generic.Dictionary<string, global::SuperMetroid.AssetExtraction.Artwork.InstalledSheetFrameDocument>), TypeInfoPropertyName = "System_Collections_Generic_Dictionary_string_SuperMetroid_AssetExtraction_Artwork_InstalledSheetFrameDocument")]
+[JsonSerializable(typeof(global::System.Collections.Generic.Dictionary<string, global::SuperMetroid.AssetExtraction.Artwork.ConvertedSheetFrameDocument>), TypeInfoPropertyName = "System_Collections_Generic_Dictionary_string_SuperMetroid_AssetExtraction_Artwork_ConvertedSheetFrameDocument")]
 [JsonSerializable(typeof(global::System.Collections.Generic.Dictionary<string, global::SuperMetroid.Core.Spatial.Offset16<global::SuperMetroid.Core.Spatial.RoomPixels>>), TypeInfoPropertyName = "System_Collections_Generic_Dictionary_string_SuperMetroid_Core_Spatial_Offset16_SuperMetroid_Core_Spatial_RoomPixels")]
 [JsonSerializable(typeof(global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<string>>), TypeInfoPropertyName = "System_Collections_Generic_Dictionary_string_System_Collections_Generic_List_string")]
 [JsonSerializable(typeof(global::System.Collections.Generic.Dictionary<string, string[]>), TypeInfoPropertyName = "System_Collections_Generic_Dictionary_string_stringA")]

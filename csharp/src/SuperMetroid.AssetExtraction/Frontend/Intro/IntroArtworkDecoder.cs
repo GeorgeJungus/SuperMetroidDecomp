@@ -25,7 +25,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 internal static partial class IntroArtworkDecoder
 {
     /// <summary>Everything of the opening and the Ceres scenes the sheets are composed from.</summary>
-    internal static ImportIntroCinematicArtwork Decode(ISnesAddressSpace bus)
+    internal static DecodedIntroCinematicArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         IntroCinematicPalette palette = Palette(bus);
@@ -39,7 +39,7 @@ internal static partial class IntroArtworkDecoder
             CeresDestruction = new CeresDestructionArtwork(RevealActors(bus),
                 DestructionActors(bus)),
         };
-        return new ImportIntroCinematicArtwork(parts, Sprites(bus), Layouts(bus), Characters(bus, flight), palette, flightPalette);
+        return new DecodedIntroCinematicArtwork(parts, Sprites(bus), Layouts(bus), Characters(bus, flight), palette, flightPalette);
     }
 
     /// <summary>The opening's 256 colours.</summary>

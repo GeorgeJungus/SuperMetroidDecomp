@@ -90,7 +90,7 @@ internal static partial class EndingPictureSheetComposer
     /// <summary>The credits roll's staff lines, one picture each as high as the line, under the credits palette.</summary>
     private static ComposedSpriteSheet ComposeCredits(ScreenTileSources sources)
     {
-        ImportAreaMapPresentation maps = sources.Maps;
+        DecodedAreaMapPresentation maps = sources.Maps;
         CreditsPresentation credits = maps.StaffCredits;
         ReadOnlySpan<byte> font = maps.EndingFont.Characters.Span[..EndingTransferExtentDefinitions.FontCharacterBytes];
         RequireBlank(font);
@@ -147,7 +147,7 @@ internal static partial class EndingPictureSheetComposer
     /// </summary>
     private static ComposedSpriteSheet ComposePostCredits(ScreenTileSources sources)
     {
-        ImportEndingObjectArtwork objects = sources.EndingObjects;
+        DecodedEndingObjectArtwork objects = sources.EndingObjects;
         EndingTextPresentation text = sources.Maps.EndingTextPresentation;
         ReadOnlySpan<byte> font = sources.Maps.EndingFont.Characters.Span;
         RequireBlank(font);
@@ -212,7 +212,7 @@ internal static partial class EndingPictureSheetComposer
     /// <summary>The wavy Samus transformation's map over its four-colour characters under the post-credits palette.</summary>
     private static ComposedSpriteSheet ComposeWavySamus(ScreenTileSources sources)
     {
-        ImportEndingObjectArtwork objects = sources.EndingObjects;
+        DecodedEndingObjectArtwork objects = sources.EndingObjects;
         var characters = new Characters(RoomTileCanvas.TwoBppCharacterBytes);
         characters.Load(0, objects.TransformationCharacters.Characters.Span[..EndingTransferExtentDefinitions.TransformationCharacterBytes]);
         var canvas = new RoomTileCanvas(ScreenSize);
@@ -228,7 +228,7 @@ internal static partial class EndingPictureSheetComposer
     /// <summary>The explosion's four maps over the explosion characters under the explosion palette.</summary>
     private static ComposedSpriteSheet ComposeExplosion(ScreenTileSources sources)
     {
-        ImportEndingObjectArtwork objects = sources.EndingObjects;
+        DecodedEndingObjectArtwork objects = sources.EndingObjects;
         var characters = new Characters(RoomTileCanvas.CharacterBytes);
         characters.Load(0, objects.Explosion.Characters.Span[..EndingTransferExtentDefinitions.ExplosionObjectBytes]);
         EndingExplosionPicture[] maps = [.. Ensure.EveryMemberOnce(EndingObjectArtworkFormat.ExplosionPictures)];

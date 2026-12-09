@@ -34,7 +34,7 @@ public static partial class RoomObjectBombTorizoHandFrames
         RoomObjectFrameExtractor.DrawFamily("Bomb Torizo hand", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The intact and cleared hand draw lists, in authored order.</summary>
@@ -74,5 +74,5 @@ public static partial class RoomObjectBombTorizoHandFrames
         VisualId(RoomObjectDrawIdentity.FrameOf<BombTorizoHandDraw>(request, "Bomb Torizo hand draw with a visual ID"));
 
     /// <summary>Maps an intact or cleared hand draw to its stable artwork ID.</summary>
-    internal static string VisualId(BombTorizoHandDraw frame) => BombTorizoHandDrawKeys.Installed.Of(frame);
+    internal static string VisualId(BombTorizoHandDraw frame) => BombTorizoHandDrawKeys.Written.Of(frame);
 }

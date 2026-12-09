@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// fifth sprite colour group, her grapple flare as the sixth group's last colour, her beams in the seventh and her body
 /// without the suit in the eighth, as the cartridge's sprite palettes place them. An ink is its group's place times
 /// sixteen plus its colour. Inks are the composed pixels' indices only the import sees: the installation keys each pixel by
-/// the colour it shows (<see cref="SuperMetroid.AssetExtraction.Artwork.InstalledSheetConversion"/>), so nothing installed
+/// the colour it shows (<see cref="SuperMetroid.AssetExtraction.Artwork.SheetConversion"/>), so nothing installed
 /// names an ink.
 /// </summary>
 internal static partial class SamusSheetInks

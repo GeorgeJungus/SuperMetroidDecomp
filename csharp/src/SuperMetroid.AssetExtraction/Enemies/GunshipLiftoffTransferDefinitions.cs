@@ -8,10 +8,10 @@ internal static partial class GunshipLiftoffTransferDefinitions
     /// <summary>The takeoff's five pages, five consecutive installed pages.</summary>
     internal static readonly GunshipLiftoffTransferDefinition[] Frames =
     [
-        new(InstalledArtworkId.GunshipLiftoffFirstTiles),
-        new(InstalledArtworkId.GunshipLiftoffSecondTiles),
-        new(InstalledArtworkId.GunshipLiftoffThirdTiles),
-        new(InstalledArtworkId.GunshipLiftoffFourthTiles),
-        new(InstalledArtworkId.GunshipLiftoffFifthTiles),
+        new(ArtworkId.GunshipLiftoffFirstTiles),
+        new(ArtworkId.GunshipLiftoffSecondTiles),
+        new(ArtworkId.GunshipLiftoffThirdTiles),
+        new(ArtworkId.GunshipLiftoffFourthTiles),
+        new(ArtworkId.GunshipLiftoffFifthTiles),
     ];
 }

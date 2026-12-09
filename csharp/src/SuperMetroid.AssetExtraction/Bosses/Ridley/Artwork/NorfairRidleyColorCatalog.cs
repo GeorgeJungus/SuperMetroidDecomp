@@ -8,9 +8,9 @@ namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 public sealed partial class NorfairRidleyColorCatalog
 {
     /// <summary>The installed initial colours.</summary>
-    private readonly InstalledColourRows initial;
+    private readonly ColourRows initial;
     /// <summary>The installed reveal steps.</summary>
-    private readonly InstalledColourRows reveal;
+    private readonly ColourRows reveal;
 
     /// <summary>Keeps the complete installed initial palette and reveal steps.</summary>
     /// <param name="initial">The initial palette's colours.</param>
@@ -18,8 +18,8 @@ public sealed partial class NorfairRidleyColorCatalog
     /// <exception cref="InvalidDataException">A step or a colour is missing.</exception>
     internal NorfairRidleyColorCatalog(RgbColor[] initial, RgbColor[][] reveal)
     {
-        this.initial = new InstalledColourRows(initial, NorfairRidleyColorFormat.InitialColorCount, "Norfair Ridley initial");
-        this.reveal = new InstalledColourRows(reveal, NorfairRidleyRevealDefinitions.RevealStepCount,
+        this.initial = new ColourRows(initial, NorfairRidleyColorFormat.InitialColorCount, "Norfair Ridley initial");
+        this.reveal = new ColourRows(reveal, NorfairRidleyRevealDefinitions.RevealStepCount,
             NorfairRidleyColorFormat.RevealColorCount, "Norfair Ridley reveal");
     }
 

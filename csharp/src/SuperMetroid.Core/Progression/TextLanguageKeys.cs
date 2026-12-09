@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Progression;
 internal static partial class TextLanguageKeys
 {
     /// <summary>Each TextLanguage member's installed key.</summary>
-    internal static InstalledKeys<TextLanguage> Installed { get; } = new(new Dictionary<TextLanguage, string>
+    internal static WrittenKeys<TextLanguage> Written { get; } = new(new Dictionary<TextLanguage, string>
     {
         [TextLanguage.English] = "English",
         [TextLanguage.Japanese] = "Japanese",

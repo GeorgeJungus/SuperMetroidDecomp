@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 internal static partial class ChargeFlarePictureKeys
 {
     /// <summary>Each MainFlarePicture member's installed key.</summary>
-    internal static InstalledKeys<MainFlarePicture> MainFlare { get; } = new(new Dictionary<MainFlarePicture, string>
+    internal static WrittenKeys<MainFlarePicture> MainFlare { get; } = new(new Dictionary<MainFlarePicture, string>
     {
         [MainFlarePicture.Ember] = "Ember",
         [MainFlarePicture.Glow] = "Glow",
@@ -16,7 +16,7 @@ internal static partial class ChargeFlarePictureKeys
     });
 
     /// <summary>Each SparkPicture member's installed key.</summary>
-    internal static InstalledKeys<SparkPicture> Sparks { get; } = new(new Dictionary<SparkPicture, string>
+    internal static WrittenKeys<SparkPicture> Sparks { get; } = new(new Dictionary<SparkPicture, string>
     {
         [SparkPicture.Widest] = "SparksWidest",
         [SparkPicture.Wider] = "SparksWider",

@@ -6,7 +6,7 @@ using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -35,7 +35,7 @@ internal sealed partial class EngineLayouts
     /// <summary>The pixels of a named picture of a set of graphics, a block in size and mirrored as asked: its part behind with its part in front over it.</summary>
     private RgbaPixel[]? NamedBlockPixels(string tileset, string frame, BlockMirroring mirroring)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         RgbaPixel[]? behind = _sheets.FramePixels(family, tileset, frame, Block, Block);
         RgbaPixel[]? front = _sheets.FramePixels(family, tileset, $"{frame}^front", Block, Block);
         if (behind is null && front is null)
@@ -62,7 +62,7 @@ internal sealed partial class EngineLayouts
     /// <exception cref="InvalidDataException">The animations that move it do not keep time with one another, or a picture is missing.</exception>
     private (JsonArray Pictures, int Updates)? MovingPictures(string tileset, int block, BlockMirroring mirroring)
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName;
         string subject = $"block {block}";
         string? named = _sheets.FramesOf(family, tileset).FirstOrDefault(frame => frame.StartsWith(subject + "|", StringComparison.Ordinal));
         if (named is null)
@@ -135,7 +135,7 @@ internal sealed partial class EngineLayouts
     private void WriteLevelBackground(RoomStateSettings state)
     {
         string tileset = state.GraphicsSet.ToString();
-        InstalledRoomLevel level = _levels.Get(state.Level);
+        RoomLevel level = _levels.Get(state.Level);
         string path = LevelBackgroundPath(state, EngineSheets.FileName(tileset));
         (int width, int height, RgbaPixel[] canvas, int[]? canvasRegions, RgbaPixel[] front, int[]? frontRegions, bool any, bool anyInFront) =
             LevelBackground(level, tileset);
@@ -177,13 +177,13 @@ internal sealed partial class EngineLayouts
         int Width, int Height, RgbaPixel[] Behind, int[]? Regions, RgbaPixel[] Front, int[]? FrontRegions, bool Any, bool AnyInFront);
 
     /// <summary>What <paramref name="level"/> draws behind itself in the graphics <paramref name="tileset"/>.</summary>
-    private LevelBackgroundPixels LevelBackground(InstalledRoomLevel level, string tileset)
+    private LevelBackgroundPixels LevelBackground(RoomLevel level, string tileset)
     {
         int width = level.Size.X * Block, height = level.Size.Y * Block;
         var canvas = new RgbaPixel[width * height];
 
         // Where the set's sheet tells regions apart, the picture has its map of them, put together as it is.
-        int[]? canvasRegions = _sheets.HasRegions(GameInstallationLayout.RoomBlockSheetDirectoryName, tileset) ? new int[width * height] : null;
+        int[]? canvasRegions = _sheets.HasRegions(AssetFamilyNames.RoomBlockSheetDirectoryName, tileset) ? new int[width * height] : null;
         var front = new RgbaPixel[width * height];
         int[]? frontRegions = canvasRegions is null ? null : new int[width * height];
         bool any = false, anyInFront = false;
@@ -240,7 +240,7 @@ internal sealed partial class EngineLayouts
             CollectibleDraw draw = image.What is CollectibleImage.DrawnImage { Draw: RoomObjectFrameDraw<CollectibleDraw> framed }
                 ? framed.Frame
                 : throw new InvalidDataException("The block an item hides in shows something that is not a frame of the items' own.");
-            int block = FrameBlock(GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName, EngineSheets.FileName(draw.ToString()).Replace('_', '-'), 0, 0)?.Block
+            int block = FrameBlock(AssetFamilyNames.RoomObjectCollectibleVisualDirectoryName, EngineSheets.FileName(draw.ToString()).Replace('_', '-'), 0, 0)?.Block
                 ?? throw new InvalidDataException($"The frame {draw} of the block an item hides in draws nothing.");
             shown.Add(block);
             return SharedPicture(block);
@@ -273,7 +273,7 @@ internal sealed partial class EngineLayouts
         foreach (SamusEaterDraw look in PlantLooks(plant))
         {
             Patch(room, state, $"plant_{x}_{y}_{PlantLook(look)}", new Position16<RoomBlocks>(x, y),
-                PatchCells(GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName,
+                PatchCells(AssetFamilyNames.RoomObjectSamusEaterVisualDirectoryName,
                     (RoomObjectSamusEaterFrames.VisualId(look), SamusEaterObjectDraws.Family.Shape(look))));
         }
     }
@@ -509,7 +509,7 @@ internal sealed partial class EngineLayouts
     /// <summary>The block one stage of a block breaking up, short of its being gone, draws.</summary>
     /// <exception cref="InvalidDataException">The stage draws nothing.</exception>
     private int BreakupBlock(RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> draw) =>
-        FrameBlock(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockFrames.VisualId(draw), 0, 0)?.Block
+        FrameBlock(AssetFamilyNames.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockFrames.VisualId(draw), 0, 0)?.Block
             ?? throw new InvalidDataException($"The breaking block's frame {draw.Frame.Stage} draws nothing.");
 
     /// <summary>The blocks the X-ray scope shows a reacting block as, by the kind of block and what it does: one for each of its tiles, row by row.</summary>
@@ -557,7 +557,7 @@ internal sealed partial class EngineLayouts
         {
             // The parts of a block, in the order of its tiles.
             int[] shown = [.. blocks.InReadingOrder.Select(block => block.Block)];
-            _sight[(RoomCollisionTypeKeys.Installed.Of(key.Type), key.Reaction?.Key ?? "")] = shown;
+            _sight[(RoomCollisionTypeKeys.Written.Of(key.Type), key.Reaction?.Key ?? "")] = shown;
         }
 
         return _sight;
@@ -620,7 +620,7 @@ internal sealed partial class EngineLayouts
 
     private IEnumerable<(BreakupFrame Shown, int Updates, SoundEffectId? Sound, SoundRequestPriority Priority)> GrappleFrames(BlockReactionChange change, Action<int> heldFor)
     {
-        const string directory = GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectGrappleBlockVisualDirectoryName;
         bool breaking = false;
         foreach (BlockReactionFrame frame in change.Frames)
         {
@@ -657,10 +657,10 @@ internal sealed partial class EngineLayouts
         (string directory, string frame) = draw switch
         {
             _ when draw == SpeedBoosterBlockObjectDrawDefinitions.BombRevealDraw =>
-                (GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterFrames.VisualId(draw)),
+                (AssetFamilyNames.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterFrames.VisualId(draw)),
             RoomObjectFrameDraw<ContactCrumbleRestoreDraw> or RoomObjectFrameDraw<BombBlockRestoreDraw> =>
-                (GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreFrames.VisualId(draw)),
-            _ => (GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallFrames.VisualId(draw)),
+                (AssetFamilyNames.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreFrames.VisualId(draw)),
+            _ => (AssetFamilyNames.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallFrames.VisualId(draw)),
         };
         int? shown = null;
         for (int down = 0; down < height; down++)

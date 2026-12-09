@@ -25,5 +25,5 @@ public sealed partial record SamusBodyArtworkContent
     public required SamusDeathSteps DeathSteps { get; init; }
 
     /// <summary>Where each pose places the arm-cannon cover.</summary>
-    public required InstalledSamusArmCannonArtwork ArmCannon { get; init; }
+    public required SamusArmCannonArtwork ArmCannon { get; init; }
 }

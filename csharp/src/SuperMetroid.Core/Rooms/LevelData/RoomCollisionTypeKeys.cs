@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 internal static partial class RoomCollisionTypeKeys
 {
     /// <summary>Each RoomCollisionType member's installed key.</summary>
-    internal static InstalledKeys<RoomCollisionType> Installed { get; } = new(new Dictionary<RoomCollisionType, string>
+    internal static WrittenKeys<RoomCollisionType> Written { get; } = new(new Dictionary<RoomCollisionType, string>
     {
         [RoomCollisionType.Air] = "Air",
         [RoomCollisionType.Slope] = "Slope",

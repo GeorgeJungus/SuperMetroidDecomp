@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class MotherBrainEscapeGateDrawKeys
 {
     /// <summary>Each MotherBrainEscapeGateDraw member's installed key.</summary>
-    internal static InstalledKeys<MotherBrainEscapeGateDraw> Installed { get; } = new(new Dictionary<MotherBrainEscapeGateDraw, string>
+    internal static WrittenKeys<MotherBrainEscapeGateDraw> Written { get; } = new(new Dictionary<MotherBrainEscapeGateDraw, string>
     {
         [MotherBrainEscapeGateDraw.Open] = "open",
         [MotherBrainEscapeGateDraw.HalfClosed] = "half-closed",

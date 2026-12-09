@@ -22,7 +22,7 @@ public static partial class RoomObjectBlueDoorFrames
         RoomObjectFrameExtractor.DrawFamily("Blue-door", Editable, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(WithClosedSolidCaps(RoomObjectFrameExtractor.Images(pictures, Family)));
 
     /// <summary>

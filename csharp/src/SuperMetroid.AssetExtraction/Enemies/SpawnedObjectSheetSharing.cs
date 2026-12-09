@@ -24,7 +24,7 @@ internal static partial class SpawnedObjectSheetSharing
     {
         Ensure.NotNull(layouts);
         var painted = new PaintedSheet[layouts.Count];
-        InstallationWork.For(0, layouts.Count, () => new SpriteSheetCanvas(), (index, _, canvas) =>
+        ExtractionWork.For(0, layouts.Count, () => new SpriteSheetCanvas(), (index, _, canvas) =>
         {
             painted[index] = PaintedSheet.Paint(layouts[index], canvas);
             return canvas;
@@ -75,13 +75,13 @@ internal static partial class SpawnedObjectSheetSharing
             }
         }
         PictureSheetPlan[] plans = [.. common, .. own.OfType<PictureSheetPlan>()];
-        var installed = new InstalledSheet[plans.Length];
-        InstallationWork.For(0, plans.Length, () => new InstalledSheetPainter(), (index, _, painter) =>
+        var installed = new ConvertedSheet[plans.Length];
+        ExtractionWork.For(0, plans.Length, () => new ConvertedSheetPainter(), (index, _, painter) =>
         {
             installed[index] = painter.Install(plans[index].Layout());
             return painter;
         }, _ => { });
-        var installedOf = new Dictionary<PictureSheetPlan, InstalledSheet>(ReferenceEqualityComparer.Instance);
+        var installedOf = new Dictionary<PictureSheetPlan, ConvertedSheet>(ReferenceEqualityComparer.Instance);
         for (int index = 0; index < plans.Length; index++)
             installedOf.Add(plans[index], installed[index]);
         var shares = new SpawnedSheetShare[painted.Length];

@@ -69,7 +69,7 @@ internal static partial class RidleySheetShades
     }
 
     /// <summary>The shades of both encounters' rooms' pictures.</summary>
-    internal static IReadOnlyList<SheetShade> Room(ImportAreaMapPresentation maps, BossSourceArtwork bosses)
+    internal static IReadOnlyList<SheetShade> Room(DecodedAreaMapPresentation maps, BossSourceArtwork bosses)
     {
         Ensure.NotNull(maps);
         Ensure.NotNull(bosses);

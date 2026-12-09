@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 internal static partial class PauseReserveLabelKeys
 {
     /// <summary>Each PauseReserveLabel member's installed key.</summary>
-    internal static InstalledKeys<PauseReserveLabel> Installed { get; } = new(new Dictionary<PauseReserveLabel, string>
+    internal static WrittenKeys<PauseReserveLabel> Written { get; } = new(new Dictionary<PauseReserveLabel, string>
     {
         [PauseReserveLabel.Mode] = "Mode",
         [PauseReserveLabel.ReserveTank] = "ReserveTank",

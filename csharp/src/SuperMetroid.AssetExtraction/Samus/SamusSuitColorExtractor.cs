@@ -14,7 +14,7 @@ public static partial class SamusSuitColorExtractor
 {
     /// <summary>The Power, Varia and Gravity suits' palettes.</summary>
     /// <param name="bus">The cartridge.</param>
-    internal static InstalledSamusSuitColors Decode(ISnesAddressSpace bus) => new(Palette(bus, SamusSuit.Power), Palette(bus, SamusSuit.Varia),
+    internal static SamusSuitColors Decode(ISnesAddressSpace bus) => new(Palette(bus, SamusSuit.Power), Palette(bus, SamusSuit.Varia),
         Palette(bus, SamusSuit.Gravity));
 
     /// <summary>One suit's palette.</summary>

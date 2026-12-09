@@ -11,7 +11,7 @@ using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.World.RoomStates;
 using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.AssetExtraction.Enemies.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
@@ -56,7 +56,7 @@ internal static partial class EnemySheetComposer
         // so which set first lays a shared sheet, and so the sheets' order, stays the same on every install.
         RoomEnemyGraphicsSetDefinition[] drawnSets = [.. RoomEnemyGraphicsSetLists.DrawnUnder];
         var setLayouts = new SetLayouts[drawnSets.Length];
-        InstallationWork.For(0, drawnSets.Length, index =>
+        ExtractionWork.For(0, drawnSets.Length, index =>
         {
             RoomEnemyGraphicsSetDefinition set = drawnSets[index];
             GraphicsSetSheetSources setSources = Sources(inputs, set);
@@ -74,8 +74,8 @@ internal static partial class EnemySheetComposer
                 [.. laid.Spawned.Select(spawned => new LaidSpawnedSheet(spawned.Source.Plan, Laid(spawned.Layout, spawnedLayouts, spawnedLayoutOf),
                     spawned.Source.LookChanges, spawned.Source.CorpsePictures, spawned.Source.Empty))]));
         }
-        var installed = new InstalledSheet[layouts.Count];
-        InstallationWork.For(0, layouts.Count, () => new InstalledSheetPainter(), (index, _, painter) =>
+        var installed = new ConvertedSheet[layouts.Count];
+        ExtractionWork.For(0, layouts.Count, () => new ConvertedSheetPainter(), (index, _, painter) =>
         {
             installed[index] = painter.Install(layouts[index]);
             return painter;
@@ -92,7 +92,7 @@ internal static partial class EnemySheetComposer
             var enemies = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (LaidEnemySheet sheet in set.Enemies)
             {
-                string enemy = EnemyDefinitionIdKeys.Installed.Of(sheet.Enemy);
+                string enemy = EnemyDefinitionIdKeys.Written.Of(sheet.Enemy);
                 string variant = variants.Of(enemy, new EnemyVariantDocument
                 {
                     Enemy = enemy,
@@ -114,7 +114,7 @@ internal static partial class EnemySheetComposer
                 // colouring (#1513).
                 string? own = share.Own is { } ownSheet ? names.Of(ownSheet, $"Spawned-{SpawnedObjectOwnerNames.Name(plan.Owner)}") : null;
                 var commonPictures = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-                foreach ((string picture, InstalledSheet commonSheet) in share.Common.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                foreach ((string picture, ConvertedSheet commonSheet) in share.Common.OrderBy(entry => entry.Key, StringComparer.Ordinal))
                 {
                     string commonName = names.Of(commonSheet, "Spawned-Common");
                     if (!commonPictures.TryGetValue(commonName, out List<string>? held))
@@ -126,9 +126,9 @@ internal static partial class EnemySheetComposer
                     Sheet = own,
                     CommonPictures = commonPictures,
                     Owner = SpawnedObjectOwnerNames.Name(plan.Owner),
-                    Spawners = [.. plan.Spawners.Select(EnemyDefinitionIdKeys.Installed.Of)],
-                    SharedSpawners = [.. plan.SharedSpawners.Select(EnemyDefinitionIdKeys.Installed.Of)],
-                    Common = [.. plan.Common.Select(common => CommonSpawnerKeys.Installed.Of(common.Spawner))],
+                    Spawners = [.. plan.Spawners.Select(EnemyDefinitionIdKeys.Written.Of)],
+                    SharedSpawners = [.. plan.SharedSpawners.Select(EnemyDefinitionIdKeys.Written.Of)],
+                    Common = [.. plan.Common.Select(common => CommonSpawnerKeys.Written.Of(common.Spawner))],
                     Empty = [.. sheet.Empty.Order(StringComparer.Ordinal)],
                     LookChanges = sheet.LookChanges.Count > 0 ? Document(sheet.LookChanges) : null,
                     CorpsePictures = sheet.CorpsePictures.Count > 0 ? Document(sheet.CorpsePictures) : null,
@@ -141,7 +141,7 @@ internal static partial class EnemySheetComposer
         }
         return new EnemySheetComposition(names.Sheets, new EnemySheetManifestDocument
         {
-            Version = EnemySheetFiles.ManifestVersion,
+            Version = EnemySheetFamily.ManifestVersion,
             Variants = variants.Documents,
             SpawnedVariants = spawnedVariants.Documents,
             Standard = setArtwork[RoomEnemyGraphicsSetDefinitions.SessionStart],
@@ -159,7 +159,7 @@ internal static partial class EnemySheetComposer
     /// order, the names of the looks the frame is drawn in.
     /// </summary>
     private static Dictionary<string, Dictionary<string, string[]>> Document(IReadOnlyDictionary<string, IReadOnlyList<FrameLookChange>> frames) =>
-        frames.ToDictionary(frame => frame.Key, frame => frame.Value.OrderBy(change => change.Encounter).ToDictionary(change => EncounterArtworkKeys.Installed.Of(change.Encounter),
+        frames.ToDictionary(frame => frame.Key, frame => frame.Value.OrderBy(change => change.Encounter).ToDictionary(change => EncounterArtworkKeys.Written.Of(change.Encounter),
             change => change.Looks.ToArray(), StringComparer.Ordinal), StringComparer.Ordinal);
 
     /// <summary>
@@ -269,16 +269,16 @@ internal static partial class EnemySheetComposer
     private sealed partial class SheetNames
     {
         /// <summary>The name each converted sheet was given.</summary>
-        private readonly Dictionary<InstalledSheet, string> names = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<ConvertedSheet, string> names = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>The name of the sheet with each fingerprint.</summary>
         private readonly Dictionary<string, string> distinct = new(StringComparer.Ordinal);
 
         /// <summary>Each distinct sheet by installed name, in the order they were named.</summary>
-        internal Dictionary<string, InstalledSheet> Sheets { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, ConvertedSheet> Sheets { get; } = new(StringComparer.Ordinal);
 
         /// <summary>The installed name of <paramref name="sheet"/>, owned by <paramref name="owner"/> when it is new.</summary>
-        internal string Of(InstalledSheet sheet, string owner)
+        internal string Of(ConvertedSheet sheet, string owner)
         {
             if (names.TryGetValue(sheet, out string? known))
                 return known;
@@ -295,7 +295,7 @@ internal static partial class EnemySheetComposer
         }
 
         /// <summary>A sheet's content hash, which sheets with the same manifest, pixels and maps share.</summary>
-        private static string Fingerprint(InstalledSheet sheet)
+        private static string Fingerprint(ConvertedSheet sheet)
         {
             SpriteImagePixels pixels = sheet.Pixels;
             return Convert.ToHexString(SHA256.HashData(SpriteSheetManifestWriter.Write(sheet.Manifest)))

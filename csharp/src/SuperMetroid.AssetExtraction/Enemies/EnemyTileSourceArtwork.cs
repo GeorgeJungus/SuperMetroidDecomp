@@ -42,7 +42,7 @@ public sealed partial class EnemyTileSourceArtwork
         AuxiliaryColors = parts.AuxiliaryColors;
         Spritemaps = parts.Spritemaps;
         ExtendedFrames = parts.ExtendedFrames;
-        FrameDisplays = InstalledEnemyFrameDisplays.Of(Spritemaps, ExtendedFrames).Displays();
+        FrameDisplays = EnemyFrameDisplayBindings.Of(Spritemaps, ExtendedFrames).Displays();
         GunshipLiftoff = parts.GunshipLiftoff;
         ProjectileSpritemaps = parts.ProjectileSpritemaps;
     }

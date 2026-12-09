@@ -33,7 +33,7 @@ public static partial class RoomObjectChozoStatueFrames
         RoomObjectFrameExtractor.DrawFamily("Chozo statue", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates the three supported physical draw identities for artwork export.</summary>
@@ -80,5 +80,5 @@ public static partial class RoomObjectChozoStatueFrames
 
     /// <summary>Names the cleared hand or blocked/clear slope layout without changing collision ownership.</summary>
     internal static string VisualId(RoomObjectDraw request) =>
-        ChozoStatueDrawKeys.Installed.Of(RoomObjectDrawIdentity.FrameOf<ChozoStatueDraw>(request, "Chozo statue draw with a visual ID"));
+        ChozoStatueDrawKeys.Written.Of(RoomObjectDrawIdentity.FrameOf<ChozoStatueDraw>(request, "Chozo statue draw with a visual ID"));
 }

@@ -18,14 +18,14 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 internal static partial class MenuPictureSheet
 {
     /// <summary>Every picture the sheet holds, in sheet order.</summary>
-    internal static IReadOnlyList<ScreenPictureSubject> Subjects(ImportAreaMapPresentation maps)
+    internal static IReadOnlyList<ScreenPictureSubject> Subjects(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         return [maps.GameOverSource.PageSubject(), .. maps.GameOptions.Subjects(), .. maps.FileSelect.Subjects()];
     }
 
     /// <summary>The characters the menus' pages name: the world foreground's, then the map's after them.</summary>
-    internal static ScreenCharacters Characters(ImportAreaMapPresentation maps)
+    internal static ScreenCharacters Characters(DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
         int mapBytes = MapScreenDefinitions.MapTileCount * RoomTileCanvas.CharacterBytes;
@@ -35,7 +35,7 @@ internal static partial class MenuPictureSheet
     }
 
     /// <summary>Composes the sheet.</summary>
-    internal static ComposedSpriteSheet Compose(ImportAreaMapPresentation maps)
+    internal static ComposedSpriteSheet Compose(DecodedAreaMapPresentation maps)
     {
         IReadOnlyList<ScreenPictureSubject> subjects = Subjects(maps);
         if (!subjects.Select(subject => subject.Name).SequenceEqual(FrameNames()))

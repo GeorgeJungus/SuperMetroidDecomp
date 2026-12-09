@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Input;
 internal static partial class ControllerButtonKeys
 {
     /// <summary>Each ControllerButton member's installed key.</summary>
-    internal static InstalledKeys<ControllerButton> Installed { get; } = new(new Dictionary<ControllerButton, string>
+    internal static WrittenKeys<ControllerButton> Written { get; } = new(new Dictionary<ControllerButton, string>
     {
         [ControllerButton.None] = "None",
         [ControllerButton.Up] = "Up",

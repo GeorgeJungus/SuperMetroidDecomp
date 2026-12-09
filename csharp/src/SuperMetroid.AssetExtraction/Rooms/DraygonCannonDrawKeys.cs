@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class DraygonCannonDrawKeys
 {
     /// <summary>Each DraygonCannonDraw member's installed key.</summary>
-    internal static InstalledKeys<DraygonCannonDraw> Installed { get; } = new(new Dictionary<DraygonCannonDraw, string>
+    internal static WrittenKeys<DraygonCannonDraw> Written { get; } = new(new Dictionary<DraygonCannonDraw, string>
     {
         [DraygonCannonDraw.RightShield] = "right-shield",
         [DraygonCannonDraw.RightShieldFlash] = "right-shield-flash",

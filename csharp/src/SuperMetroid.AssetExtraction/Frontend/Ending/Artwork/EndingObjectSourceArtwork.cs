@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>
 /// The installed ending object artwork, which only the import pipeline reads (#1463, #1616, #1636): the tilemaps and sprite
 /// compositions the ending's sheets and pictures are composed from and named by. The game draws those sheets and binds none
-/// of this artwork. Its characters are import data the installation never holds (<see cref="ImportEndingObjectArtwork"/>).
+/// of this artwork. Its characters are import data the installation never holds (<see cref="DecodedEndingObjectArtwork"/>).
 /// </summary>
 public partial class EndingObjectSourceArtwork
 {

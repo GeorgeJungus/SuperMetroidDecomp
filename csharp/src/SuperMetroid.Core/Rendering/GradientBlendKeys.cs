@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rendering;
 internal static partial class GradientBlendKeys
 {
     /// <summary>Each GradientBlend member's installed key.</summary>
-    internal static InstalledKeys<GradientBlend> Installed { get; } = new(new Dictionary<GradientBlend, string>
+    internal static WrittenKeys<GradientBlend> Written { get; } = new(new Dictionary<GradientBlend, string>
     {
         [GradientBlend.DarkensFloorAndBackdrop] = "DarkensFloorAndBackdrop",
         [GradientBlend.BrightensFloorBackdropAndSprites] = "BrightensFloorBackdropAndSprites",

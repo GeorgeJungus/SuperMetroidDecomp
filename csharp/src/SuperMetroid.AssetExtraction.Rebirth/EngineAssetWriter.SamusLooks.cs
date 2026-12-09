@@ -2,7 +2,7 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Spatial;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
@@ -27,7 +27,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 public sealed partial class EngineAssetWriter
 {
     /// <summary>The family of sheets Samus, her shots and her effects are on.</summary>
-    private const string SpriteFamily = GameInstallationLayout.SpriteSheetDirectoryName;
+    private const string SpriteFamily = AssetFamilyNames.SpriteSheetDirectoryName;
 
     /// <summary>Her suits, as her colours are named for them.</summary>
     private static readonly (string Name, SamusSuit Suit)[] SamusSuits =
@@ -39,7 +39,7 @@ public sealed partial class EngineAssetWriter
     private EngineSheetPictures? _samusPictures;
 
     /// <summary>What the installation holds of Samus's body: which picture each frame of each pose shows, and how high it sits.</summary>
-    private InstalledSamusBody SamusBody => _cartridge.SamusBody.Installed;
+    private SamusBodyBinding SamusBody => _cartridge.SamusBody.Installed;
 
     /// <summary>The sheet her body's pictures are on.</summary>
     private static string SamusBodySheet => SpriteSheetDefinitions.FileNames[SpriteSheetId.SamusBody];

@@ -14,8 +14,8 @@ internal sealed partial class ScreenTileSources
     /// <param name="endingObjects">Reads the ending's object artwork.</param>
     /// <param name="endingPalettes">Reads the ending's palettes.</param>
     /// <param name="endingMode7">Reads the ending's Mode 7 artwork.</param>
-    public ScreenTileSources(Func<ImportAreaMapPresentation> maps, Func<ImportIntroCinematicArtwork> intro,
-        Func<ImportEndingObjectArtwork> endingObjects, Func<EndingPaletteSet> endingPalettes, Func<EndingFloorCharacters> endingMode7)
+    public ScreenTileSources(Func<DecodedAreaMapPresentation> maps, Func<DecodedIntroCinematicArtwork> intro,
+        Func<DecodedEndingObjectArtwork> endingObjects, Func<EndingPaletteSet> endingPalettes, Func<EndingFloorCharacters> endingMode7)
     {
         this.endingMode7 = new(endingMode7);
         this.endingObjects = new(endingObjects);
@@ -31,26 +31,26 @@ internal sealed partial class ScreenTileSources
     internal EndingFloorCharacters EndingMode7 => endingMode7.Value;
 
     /// <summary>The ending's object artwork, once read.</summary>
-    private readonly Lazy<ImportEndingObjectArtwork> endingObjects;
+    private readonly Lazy<DecodedEndingObjectArtwork> endingObjects;
 
     /// <summary>The ending's palettes, once read.</summary>
     private readonly Lazy<EndingPaletteSet> endingPalettes;
 
     /// <summary>The ending's object artwork as the import read it, with the character atlases its sheets are composed from (#1636).</summary>
-    internal ImportEndingObjectArtwork EndingObjects => endingObjects.Value;
+    internal DecodedEndingObjectArtwork EndingObjects => endingObjects.Value;
 
     /// <summary>The ending's palettes.</summary>
     internal EndingPaletteSet EndingPalettes => endingPalettes.Value;
 
     /// <summary>The menus' presentation, once read.</summary>
-    private readonly Lazy<ImportAreaMapPresentation> maps;
+    private readonly Lazy<DecodedAreaMapPresentation> maps;
 
     /// <summary>The opening cinematic's artwork, once read.</summary>
-    private readonly Lazy<ImportIntroCinematicArtwork> intro;
+    private readonly Lazy<DecodedIntroCinematicArtwork> intro;
 
     /// <summary>The menus' presentation.</summary>
-    internal ImportAreaMapPresentation Maps => maps.Value;
+    internal DecodedAreaMapPresentation Maps => maps.Value;
 
     /// <summary>The opening cinematic's artwork.</summary>
-    internal ImportIntroCinematicArtwork Intro => intro.Value;
+    internal DecodedIntroCinematicArtwork Intro => intro.Value;
 }

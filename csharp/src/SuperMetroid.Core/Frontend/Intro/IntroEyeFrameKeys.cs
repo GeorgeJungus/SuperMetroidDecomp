@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 internal static partial class IntroEyeFrameKeys
 {
     /// <summary>Each IntroEyeFrame member's installed key.</summary>
-    internal static InstalledKeys<IntroEyeFrame> Installed { get; } = new(new Dictionary<IntroEyeFrame, string>
+    internal static WrittenKeys<IntroEyeFrame> Written { get; } = new(new Dictionary<IntroEyeFrame, string>
     {
         [IntroEyeFrame.Open] = "Open",
         [IntroEyeFrame.HalfOpen] = "HalfOpen",

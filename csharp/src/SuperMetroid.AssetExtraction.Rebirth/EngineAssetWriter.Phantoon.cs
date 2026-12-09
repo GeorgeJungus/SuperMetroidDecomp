@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Bosses.Phantoon;
@@ -81,7 +81,7 @@ public sealed partial class EngineAssetWriter
         if (rains.Count != 8 || rains[0] != PhantoonRainPatternDefinitions.FirstRainFromLeftHalf || rains[2] != PhantoonRainPatternDefinitions.FirstRainFromRightHalf)
             throw new InvalidDataException("Phantoon's rains are not eight, with its first rain's two places first and third, as the Godot Phantoon takes them.");
 
-        const string family = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string family = AssetFamilyNames.BossBodySheetDirectoryName;
         string sheet = _sheets.SheetNamed(family, BossBodySheetPrefix + body.Boss);
         // Its pictures of each band of its health, as that band colours them.
         IReadOnlyList<PhantoonHealthBand> bands = PhantoonHealthBandDefinitions.HighestFirst;

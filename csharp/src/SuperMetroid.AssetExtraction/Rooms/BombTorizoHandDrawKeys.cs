@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static partial class BombTorizoHandDrawKeys
 {
     /// <summary>Each BombTorizoHandDraw member's installed key.</summary>
-    internal static InstalledKeys<BombTorizoHandDraw> Installed { get; } = new(new Dictionary<BombTorizoHandDraw, string>
+    internal static WrittenKeys<BombTorizoHandDraw> Written { get; } = new(new Dictionary<BombTorizoHandDraw, string>
     {
         [BombTorizoHandDraw.Intact] = "intact",
         [BombTorizoHandDraw.Cleared] = "cleared",

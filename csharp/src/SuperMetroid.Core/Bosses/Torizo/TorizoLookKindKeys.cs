@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 internal static partial class TorizoLookKindKeys
 {
     /// <summary>Each TorizoLookKind member's installed key.</summary>
-    internal static InstalledKeys<TorizoLookKind> Installed { get; } = new(new Dictionary<TorizoLookKind, string>
+    internal static WrittenKeys<TorizoLookKind> Written { get; } = new(new Dictionary<TorizoLookKind, string>
     {
         [TorizoLookKind.BombStatue] = "bombstatue",
         [TorizoLookKind.GoldenInitial] = "goldeninitial",

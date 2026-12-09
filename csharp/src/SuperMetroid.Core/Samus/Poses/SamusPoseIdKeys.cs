@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal static partial class SamusPoseIdKeys
 {
     /// <summary>Each SamusPoseId member's installed key.</summary>
-    internal static InstalledKeys<SamusPoseId> Installed { get; } = new(new Dictionary<SamusPoseId, string>
+    internal static WrittenKeys<SamusPoseId> Written { get; } = new(new Dictionary<SamusPoseId, string>
     {
         [SamusPoseId.ForwardFacingPowerSuitPose] = "ForwardFacingPowerSuitPose",
         [SamusPoseId.ForwardFacingSuitedPose] = "ForwardFacingSuitedPose",

@@ -152,7 +152,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
     /// </summary>
     internal ComposedSpriteSheet ToRoomSheet(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames,
         SpriteImageColours kind = SpriteImageColours.Background) =>
-        Sheet(colours, frames, kind, [.. InstalledPictureColours.CartridgeOrderSets]);
+        Sheet(colours, frames, kind, [.. PictureColours.CartridgeOrderSets]);
 
     /// <summary>
     /// The painted planes as a gameplay background sheet, as <see cref="ToRoomSheet"/> gives it, with each of
@@ -174,7 +174,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
     /// <exception cref="InvalidDataException">A frame leaves the painted planes, or the in-front parts need more rows than a sheet holds.</exception>
     internal ComposedSpriteSheet ToSplitRoomSheet(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames,
         IReadOnlySet<string> split, SpriteImageColours kind = SpriteImageColours.Background, bool keepsEmpty = false) =>
-        SplitSheet(colours, frames, kind, [.. InstalledPictureColours.CartridgeOrderSets], split, keepsEmpty);
+        SplitSheet(colours, frames, kind, [.. PictureColours.CartridgeOrderSets], split, keepsEmpty);
 
     /// <summary>Every one of <paramref name="frames"/>, to install each as its two parts.</summary>
     internal static IReadOnlySet<string> EveryFrame(Dictionary<string, SpriteSheetFrameDocument> frames) =>
@@ -182,12 +182,12 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
 
     /// <summary>The painted planes as a sheet whose colour groups draw in <paramref name="backgroundSets"/>, or in none named.</summary>
     private ComposedSpriteSheet Sheet(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames,
-        SpriteImageColours kind, InstalledBackgroundSet[]? backgroundSets) =>
+        SpriteImageColours kind, BackgroundSet[]? backgroundSets) =>
         new(Size, Pixels, Inks, Manifest(colours, frames, null, kind, backgroundSets));
 
     /// <summary>The composed manifest of a sheet coloured as <paramref name="kind"/> from <paramref name="colours"/>.</summary>
     private static SpriteSheetDocument Manifest(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames, string[]? blank,
-        SpriteImageColours kind, InstalledBackgroundSet[]? backgroundSets) => new()
+        SpriteImageColours kind, BackgroundSet[]? backgroundSets) => new()
         {
             Palette = kind,
             Colours = [.. colours],
@@ -211,7 +211,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
     /// </remarks>
     /// <exception cref="InvalidDataException">A frame leaves the painted planes, or the in-front parts need more rows than a sheet holds.</exception>
     private ComposedSpriteSheet SplitSheet(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames,
-        SpriteImageColours kind, InstalledBackgroundSet[]? backgroundSets, IReadOnlySet<string> split, bool keepsEmpty)
+        SpriteImageColours kind, BackgroundSet[]? backgroundSets, IReadOnlySet<string> split, bool keepsEmpty)
     {
         Ensure.NotNull(frames);
         bool twoBit = Ensure.Listed(SpriteImageColourDefinitions.Colourings, kind).TwoBitCharacters;

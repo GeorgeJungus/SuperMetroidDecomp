@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud;
 internal static partial class HudIconShadeKeys
 {
     /// <summary>Each HudIconShade member's installed key.</summary>
-    internal static InstalledKeys<HudIconShade> Installed { get; } = new(new Dictionary<HudIconShade, string>
+    internal static WrittenKeys<HudIconShade> Written { get; } = new(new Dictionary<HudIconShade, string>
     {
         [HudIconShade.Selected] = "Selected",
         [HudIconShade.Deselected] = "Deselected",

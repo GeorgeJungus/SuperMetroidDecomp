@@ -388,7 +388,7 @@ internal sealed partial class SpriteSheetLayout
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(palette);
-            writer.Write(ActorDepthKeys.Installed.Of(depth));
+            writer.Write(ActorDepthKeys.Written.Of(depth));
             writer.Write(sources.PaletteBits);
             writer.Write(sources.PartsKeepOwnRows);
             foreach (RgbColor colour in sources.SpriteColours)
@@ -477,7 +477,7 @@ internal sealed partial class SpriteSheetLayout
         writer.Write(part.Flip.ToString());
         writer.Write(part.Palette.HasValue);
         writer.Write(part.Palette.GetValueOrDefault());
-        writer.Write(part.Depth is { } partDepth ? ActorDepthKeys.Installed.Of(partDepth) : string.Empty);
+        writer.Write(part.Depth is { } partDepth ? ActorDepthKeys.Written.Of(partDepth) : string.Empty);
         // Each row of the part's characters is a run of consecutive characters in the artwork's grid.
         int rowBytes = part.Size.X / SpriteArtwork.CharacterPixels * SpriteArtwork.CharacterByteCount;
         for (int row = 0; row < part.Size.Y / SpriteArtwork.CharacterPixels; row++)

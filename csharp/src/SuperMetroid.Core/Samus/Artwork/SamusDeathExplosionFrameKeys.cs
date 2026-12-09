@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 internal static partial class SamusDeathExplosionFrameKeys
 {
     /// <summary>Each SamusDeathExplosionFrame member's installed key.</summary>
-    internal static InstalledKeys<SamusDeathExplosionFrame> Installed { get; } = new(new Dictionary<SamusDeathExplosionFrame, string>
+    internal static WrittenKeys<SamusDeathExplosionFrame> Written { get; } = new(new Dictionary<SamusDeathExplosionFrame, string>
     {
         [SamusDeathExplosionFrame.SuitGlowing] = "SuitGlowing",
         [SamusDeathExplosionFrame.SuitCracking] = "SuitCracking",

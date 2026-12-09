@@ -14,5 +14,5 @@ public readonly partial record struct EndingTypedStepDefinition(EndingTextTyping
     /// The composition's name in the editable source artwork, spelled from its text's key and the letters it shows, as the
     /// letter's sheet frame is (#2556).
     /// </summary>
-    public string Name => $"{EndingTypedTextKeys.Installed.Of(Typed.Text)}.Letter{Typed.Letters}";
+    public string Name => $"{EndingTypedTextKeys.Written.Of(Typed.Text)}.Letter{Typed.Letters}";
 }

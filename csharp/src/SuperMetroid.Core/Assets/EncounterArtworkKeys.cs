@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Assets;
 internal static partial class EncounterArtworkKeys
 {
     /// <summary>Each EncounterArtwork member's installed key.</summary>
-    internal static InstalledKeys<EncounterArtwork> Installed { get; } = new(new Dictionary<EncounterArtwork, string>
+    internal static WrittenKeys<EncounterArtwork> Written { get; } = new(new Dictionary<EncounterArtwork, string>
     {
         [EncounterArtwork.Gunship] = "Gunship",
         [EncounterArtwork.Crocomire] = "Crocomire",

@@ -35,11 +35,11 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <param name="PaletteFx">The palette-FX records' colours, whose heat glow and loading suit recolour her suit (#1512).</param>
 /// <param name="Cartridge">The cartridge, where <see cref="Readings"/> finds where each of her palettes lies.</param>
 internal sealed partial record SamusShadeSources(GameplayStartingColours Starting, IReadOnlyList<RgbColor> IntroSprites,
-    InstalledSamusSuitColors Suits, SamusChargeColours Charge, SamusHyperBeamColours HyperBeamSuit,
+    SamusSuitColors Suits, SamusChargeColours Charge, SamusHyperBeamColours HyperBeamSuit,
     SamusFullBodyCycleColours FullBodyCycles,
-    InstalledSamusHurtColors Hurt, InstalledSamusVisorColors Visor, InstalledBeamPalettes BeamPalettes,
-    InstalledCrystalFlashColors CrystalFlash, HyperBeamFxColours HyperBeamCycle,
-    InstalledSamusDeathPalettes Death, IPaletteFxColorSource PaletteFx, ISnesAddressSpace Cartridge)
+    SamusHurtColors Hurt, SamusVisorColors Visor, BeamPaletteSet BeamPalettes,
+    CrystalFlashColors CrystalFlash, HyperBeamFxColours HyperBeamCycle,
+    SamusDeathPalettes Death, IPaletteFxColorSource PaletteFx, ISnesAddressSpace Cartridge)
 {
     /// <summary>The suits in the order the sheet lists their shades (#2567): Power, Varia, Gravity.</summary>
     private static readonly IReadOnlyList<SamusSuit> SuitShadeOrder = Ensure.EveryMemberOnce<SamusSuit>(
@@ -69,7 +69,7 @@ internal sealed partial record SamusShadeSources(GameplayStartingColours Startin
     /// Every shade Samus's sheets are pre-coloured in (#1512): one per colouring her colour state can name, each recolouring
     /// the inks of the colours it changes with the cartridge's colours for it. Her draws name the shades through
     /// <see cref="SamusShades"/>; where each colouring lies among her inks is the import's alone, and the installation keeps
-    /// each shade as colour substitutions (<see cref="SuperMetroid.AssetExtraction.Artwork.InstalledSheetConversion"/>).
+    /// each shade as colour substitutions (<see cref="SuperMetroid.AssetExtraction.Artwork.SheetConversion"/>).
     /// Each comes with where the cartridge holds the colours it reads from one of Samus's palettes (#4757), so that a sprite
     /// sheet that rewrites those palettes can be coloured as the cartridge would show it; a colour the game gives as it is,
     /// or works out from others, has no place.

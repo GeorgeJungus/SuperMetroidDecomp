@@ -8,11 +8,11 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 public sealed partial class MotherBrainDeathColorCatalog
 {
     /// <summary>The installed body fade.</summary>
-    private readonly InstalledColourRows bodyFade;
+    private readonly ColourRows bodyFade;
     /// <summary>The installed rear-leg fade, each stage's legs beside the same stage's body.</summary>
-    private readonly InstalledColourRows legFade;
+    private readonly ColourRows legFade;
     /// <summary>The installed detached-brain corpse fade.</summary>
-    private readonly InstalledColourRows corpseFade;
+    private readonly ColourRows corpseFade;
 
     /// <summary>Keeps the complete installed fades.</summary>
     /// <param name="bodyFade">Each body fade stage's body and leg colours, in the order the stages show.</param>
@@ -21,11 +21,11 @@ public sealed partial class MotherBrainDeathColorCatalog
     internal MotherBrainDeathColorCatalog(IReadOnlyList<MotherBrainDeathFadeStage> bodyFade, RgbColor[][] corpseFade)
     {
         Ensure.NotNull(bodyFade);
-        this.bodyFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Body)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
+        this.bodyFade = new ColourRows([.. bodyFade.Select(stage => stage.Body)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
             MotherBrainDeathColorFormat.BodyColorCount, "Mother Brain death body fade");
-        legFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Legs)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
+        legFade = new ColourRows([.. bodyFade.Select(stage => stage.Legs)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
             MotherBrainDeathColorFormat.BodyColorCount, "Mother Brain death leg fade");
-        this.corpseFade = new InstalledColourRows(corpseFade, MotherBrainDeathColorFormat.CorpseFadeFrameCount,
+        this.corpseFade = new ColourRows(corpseFade, MotherBrainDeathColorFormat.CorpseFadeFrameCount,
             MotherBrainDeathColorFormat.CorpseColorCount, "Mother Brain death corpse fade");
     }
 

@@ -11,11 +11,11 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 public sealed partial class DachoraColorCatalog
 {
     /// <summary>The installed default palette.</summary>
-    private readonly InstalledColourRows normal;
+    private readonly ColourRows normal;
     /// <summary>The installed speed-boost frames.</summary>
-    private readonly InstalledColourRows speed;
+    private readonly ColourRows speed;
     /// <summary>The installed stored-shine frames.</summary>
-    private readonly InstalledColourRows shine;
+    private readonly ColourRows shine;
 
     /// <summary>Keeps the complete installed palettes.</summary>
     /// <param name="normal">The default palette's colours.</param>
@@ -24,9 +24,9 @@ public sealed partial class DachoraColorCatalog
     /// <exception cref="InvalidDataException">A palette is missing a frame or a colour.</exception>
     internal DachoraColorCatalog(RgbColor[] normal, RgbColor[][] speed, RgbColor[][] shine)
     {
-        this.normal = new InstalledColourRows(normal, DachoraColorFormat.ColorsPerFrame, "Dachora normal");
-        this.speed = new InstalledColourRows(speed, DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame, "Dachora speed");
-        this.shine = new InstalledColourRows(shine, DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame, "Dachora shine");
+        this.normal = new ColourRows(normal, DachoraColorFormat.ColorsPerFrame, "Dachora normal");
+        this.speed = new ColourRows(speed, DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame, "Dachora speed");
+        this.shine = new ColourRows(shine, DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame, "Dachora shine");
     }
 
     /// <summary>Resolves one installed Dachora color.</summary>

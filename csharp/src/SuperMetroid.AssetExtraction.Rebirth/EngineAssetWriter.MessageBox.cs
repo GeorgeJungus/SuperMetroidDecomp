@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Compatibility;
@@ -37,7 +37,7 @@ public sealed partial class EngineAssetWriter
     };
 
     /// <summary>The ending of the name of the picture of <paramref name="button"/>'s glyph.</summary>
-    private static string ButtonPictureName(ControllerButton button) => EngineSheets.FileName(ControllerButtonKeys.Installed.Of(button));
+    private static string ButtonPictureName(ControllerButton button) => EngineSheets.FileName(ControllerButtonKeys.Written.Of(button));
 
     /// <summary>How many updates <paramref name="message"/> stays up before it can be dismissed.</summary>
     /// <exception cref="InvalidDataException">The message is one that is not held.</exception>
@@ -122,7 +122,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteMessages()
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName, folder = "messages";
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName, folder = "messages";
         GiveItemMessageWords();
         foreach (string graphicsSet in Layouts.GraphicsSets)
         {

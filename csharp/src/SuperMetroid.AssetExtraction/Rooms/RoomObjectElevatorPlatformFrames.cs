@@ -21,7 +21,7 @@ public static partial class RoomObjectElevatorPlatformFrames
         RoomObjectFrameExtractor.DrawFamily("Elevator platform", DrawLists, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of the three platform frames in order.</summary>
@@ -38,7 +38,7 @@ public static partial class RoomObjectElevatorPlatformFrames
 
     /// <summary>Maps a platform draw to its stable artwork identifier.</summary>
     internal static string VisualId(RoomObjectDraw request) =>
-        ElevatorPlatformDrawKeys.Installed.Of(RoomObjectDrawIdentity.FrameOf<ElevatorPlatformDraw>(request, "elevator-platform draw list"));
+        ElevatorPlatformDrawKeys.Written.Of(RoomObjectDrawIdentity.FrameOf<ElevatorPlatformDraw>(request, "elevator-platform draw list"));
 
     /// <summary>The draw list of <paramref name="draw"/>, which must be one of the elevator platform draws.</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a elevator platform draw.</exception>

@@ -34,7 +34,7 @@ internal static partial class RoomLevelStreamDecoder
     /// #1742) or different reactions in the level's areas (#1805), or the cartridge's fill does not collide as the game's
     /// edge-solid block.
     /// </exception>
-    internal static InstalledRoomLevel Decode(RoomLevelId level, ReadOnlySpan<byte> stream, int widthInBlocks,
+    internal static RoomLevel Decode(RoomLevelId level, ReadOnlySpan<byte> stream, int widthInBlocks,
         IReadOnlyCollection<AreaId> areas)
     {
         if (areas.Count == 0)
@@ -75,7 +75,7 @@ internal static partial class RoomLevelStreamDecoder
         var following = ImmutableArray.CreateBuilder<RoomTerrainBlock>(Math.Max(0, dataWords - blockCount));
         for (int index = blockCount; index < dataWords; index++)
             following.Add(RoomLevelWordCodec.Decode(space[index]));
-        return new InstalledRoomLevel(
+        return new RoomLevel(
             new Extent16<RoomBlocks>(checked((ushort)widthInBlocks), checked((ushort)(blockCount / widthInBlocks))),
             foreground.MoveToImmutable(), behaviors.MoveToImmutable(), background.MoveToImmutable(),
             new LevelDataPastGrid<RoomTerrainBlock>(following.ToImmutable(), space.Length - blockCount));

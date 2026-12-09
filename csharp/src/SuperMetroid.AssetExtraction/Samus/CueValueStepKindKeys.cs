@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 internal static partial class CueValueStepKindKeys
 {
     /// <summary>Each cue-value step kind's installed key.</summary>
-    internal static InstalledKeys<SamusOverreadDocument.CueValueStepKind> Installed { get; } =
+    internal static WrittenKeys<SamusOverreadDocument.CueValueStepKind> Written { get; } =
         new(new Dictionary<SamusOverreadDocument.CueValueStepKind, string>
         {
             [SamusOverreadDocument.CueValueStepKind.Delay] = "Delay",

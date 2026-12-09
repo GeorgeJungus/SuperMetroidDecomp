@@ -32,7 +32,7 @@ public static partial class RoomObjectMotherBrainGlassFrames
         new("Mother Brain glass", Layouts());
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledMotherBrainGlassFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static MotherBrainGlassFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -71,7 +71,7 @@ public static partial class RoomObjectMotherBrainGlassFrames
             RoomObjectDraw draw = MotherBrainGlassDraws.Family.Of(frame);
             if (!RoomObjectDrawIdentity.TryShape(MotherBrainGlassDraws.Family, draw, out RoomBlockShape? shape))
                 throw new InvalidOperationException($"Mother Brain glass frame {frame} has no shape.");
-            layouts.Add(new(frame, RoomObjectShapeRun.Layout(draw, shape, runs[frame]), MotherBrainGlassDrawKeys.Installed.Of(frame)));
+            layouts.Add(new(frame, RoomObjectShapeRun.Layout(draw, shape, runs[frame]), MotherBrainGlassDrawKeys.Written.Of(frame)));
         }
         return layouts;
     }

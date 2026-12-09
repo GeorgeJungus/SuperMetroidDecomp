@@ -19,10 +19,10 @@ internal static partial class MotherBrainRainbowPaletteExtractor
     /// </summary>
     /// <param name="bus">The cartridge.</param>
     /// <exception cref="InvalidDataException">A table ends early or lacks its terminator.</exception>
-    internal static InstalledMotherBrainRainbowPalette Decode(ISnesAddressSpace bus)
+    internal static MotherBrainRainbowPalette Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new InstalledMotherBrainRainbowPalette(
+        return new MotherBrainRainbowPalette(
             ReadTable(MotherBrainSourceDefinitions.Palettes.RainbowPointerTable, MotherBrainRainbowColourFormat.RainbowFrameCount,
                 MotherBrainRainbowPaletteGeometry.ColorCount, MotherBrainRainbowPaletteGeometry.ColorCount),
             new(ReadTable(MotherBrainSourceDefinitions.Palettes.DrainedToGreyPointerTable, MotherBrainRainbowPaletteGeometry.GreyFrameCount,
@@ -33,9 +33,9 @@ internal static partial class MotherBrainRainbowPaletteExtractor
             ReadFrame(MotherBrainSourceDefinitions.Palettes.NormalBrainColors, MotherBrainRainbowPaletteGeometry.ColorCount,
                 MotherBrainRainbowPaletteGeometry.ColorCount, legSource: MotherBrainSourceDefinitions.Palettes.NormalRearLegColors));
 
-        InstalledMotherBrainRainbowPalette.PaletteFrame[] ReadTable(int table, int frames, int bodyCount, int legCount)
+        MotherBrainRainbowPalette.PaletteFrame[] ReadTable(int table, int frames, int bodyCount, int legCount)
         {
-            var values = new InstalledMotherBrainRainbowPalette.PaletteFrame[frames];
+            var values = new MotherBrainRainbowPalette.PaletteFrame[frames];
             for (int frame = 0; frame < frames; frame++)
             {
                 int pointer = bus.ReadCartridgeWord(table + frame * sizeof(ushort));
@@ -50,9 +50,9 @@ internal static partial class MotherBrainRainbowPaletteExtractor
             return values;
         }
 
-        InstalledMotherBrainRainbowPalette.PaletteFrame[] ReadFakeDeathToGrey()
+        MotherBrainRainbowPalette.PaletteFrame[] ReadFakeDeathToGrey()
         {
-            var frames = new InstalledMotherBrainRainbowPalette.PaletteFrame[MotherBrainFakeDeathFadeDefinitions.FrameCount];
+            var frames = new MotherBrainRainbowPalette.PaletteFrame[MotherBrainFakeDeathFadeDefinitions.FrameCount];
             for (int frame = 0; frame < frames.Length; frame++)
             {
                 int pointer = bus.ReadCartridgeWord(MotherBrainSourceDefinitions.Palettes.FakeDeathToGreyPointerTable + frame * sizeof(ushort));
@@ -66,7 +66,7 @@ internal static partial class MotherBrainRainbowPaletteExtractor
             return frames;
         }
 
-        InstalledMotherBrainRainbowPalette.PaletteFrame ReadFrame(int source, int bodyCount, int legCount, int legSource) =>
+        MotherBrainRainbowPalette.PaletteFrame ReadFrame(int source, int bodyCount, int legCount, int legSource) =>
             new(CartridgeColours.RowAsShown(bus, source, bodyCount), CartridgeColours.RowAsShown(bus, legSource, legCount));
     }
 }

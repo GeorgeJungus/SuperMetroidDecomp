@@ -13,7 +13,7 @@ public static partial class RoomObjectGreyDoorFrames
         RoomObjectFrameExtractor.DrawFamily("Grey-door", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates all twenty authored cap records for artwork import and export.</summary>

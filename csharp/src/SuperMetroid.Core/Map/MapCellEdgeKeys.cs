@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Map;
 internal static partial class MapCellEdgeKeys
 {
     /// <summary>Each MapCellEdge member's installed key.</summary>
-    internal static InstalledKeys<MapCellEdge> Installed { get; } = new(new Dictionary<MapCellEdge, string>
+    internal static WrittenKeys<MapCellEdge> Written { get; } = new(new Dictionary<MapCellEdge, string>
     {
         [MapCellEdge.Open] = "Open",
         [MapCellEdge.Wall] = "Wall",

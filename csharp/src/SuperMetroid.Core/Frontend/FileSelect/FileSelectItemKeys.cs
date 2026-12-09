@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 internal static partial class FileSelectItemKeys
 {
     /// <summary>Each FileSelectItem member's installed key.</summary>
-    internal static InstalledKeys<FileSelectItem> Installed { get; } = new(new Dictionary<FileSelectItem, string>
+    internal static WrittenKeys<FileSelectItem> Written { get; } = new(new Dictionary<FileSelectItem, string>
     {
         [FileSelectItem.SlotA] = "SlotA",
         [FileSelectItem.SlotB] = "SlotB",

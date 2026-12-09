@@ -17,7 +17,7 @@ internal sealed partial class EngineSheets
     /// <summary>The point of a frame that is the place of the thing it shows, from the frame's top-left corner, and the frame's size.</summary>
     /// <exception cref="InvalidDataException">The sheet has no such frame.</exception>
     internal (int OriginX, int OriginY, int Width, int Height) FramePlace(string family, string sheet, string frame) =>
-        Document(family, sheet).Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed)
+        Document(family, sheet).Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed)
             ? (placed.Origin.X, placed.Origin.Y, placed.Size.X, placed.Size.Y)
             : throw new InvalidDataException($"The sheet {sheet} has no frame {frame}.");
 
@@ -43,8 +43,8 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet has no such frame, or the frame lies off the canvas.</exception>
     internal RgbaPixel[]? CanvasPixels(string family, string sheet, string frame, EngineSheetPictures cut)
     {
-        InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed))
+        ConvertedSheetDocument document = Document(family, sheet);
+        if (!document.Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed))
             throw new InvalidDataException($"The sheet {sheet} has no frame {frame}.");
         if (!_composed.Shows(family, sheet, placed))
             return null;
@@ -68,8 +68,8 @@ internal sealed partial class EngineSheets
         Document(family, sheet).Shades is { } shades && shades.ContainsKey(shade);
 
     /// <summary>One sheet's document.</summary>
-    private InstalledSheetDocument Document(string family, string sheet) =>
-        _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+    private ConvertedSheetDocument Document(string family, string sheet) =>
+        _composed.TryGetValue((family, sheet), out ConvertedSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
 }

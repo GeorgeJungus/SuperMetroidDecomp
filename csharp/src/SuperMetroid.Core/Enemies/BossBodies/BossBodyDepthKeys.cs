@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Enemies.BossBodies;
 internal static partial class BossBodyDepthKeys
 {
     /// <summary>Each BossBodyDepth member's installed key.</summary>
-    internal static InstalledKeys<BossBodyDepth> Installed { get; } = new(new Dictionary<BossBodyDepth, string>
+    internal static WrittenKeys<BossBodyDepth> Written { get; } = new(new Dictionary<BossBodyDepth, string>
     {
         [BossBodyDepth.BehindSprites] = "BehindSprites",
         [BossBodyDepth.InFrontOfSprites] = "InFrontOfSprites",

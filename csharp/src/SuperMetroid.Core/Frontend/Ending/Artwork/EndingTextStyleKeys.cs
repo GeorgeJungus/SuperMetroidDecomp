@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 internal static partial class EndingTextStyleKeys
 {
     /// <summary>Each EndingTextStyle member's installed key.</summary>
-    internal static InstalledKeys<EndingTextStyle> Installed { get; } = new(new Dictionary<EndingTextStyle, string>
+    internal static WrittenKeys<EndingTextStyle> Written { get; } = new(new Dictionary<EndingTextStyle, string>
     {
         [EndingTextStyle.ResultSmall] = "ResultSmall",
         [EndingTextStyle.CopyrightLarge] = "CopyrightLarge",

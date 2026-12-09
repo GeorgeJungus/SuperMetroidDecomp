@@ -11,15 +11,15 @@ namespace SuperMetroid.AssetExtraction.Bosses.Draygon.Artwork;
 public sealed partial class DraygonColorCatalog
 {
     /// <summary>The installed opening colours.</summary>
-    private readonly InstalledColourRows intro;
+    private readonly ColourRows intro;
     /// <summary>The installed normal background colours.</summary>
-    private readonly InstalledColourRows background;
+    private readonly ColourRows background;
     /// <summary>The installed normal sprite colours.</summary>
-    private readonly InstalledColourRows sprite;
+    private readonly ColourRows sprite;
     /// <summary>The installed white-flash colours.</summary>
-    private readonly InstalledColourRows whiteFlash;
+    private readonly ColourRows whiteFlash;
     /// <summary>The installed health bands' colours.</summary>
-    private readonly InstalledKeyedColourRows<DraygonHealthBand> healthBands;
+    private readonly KeyedColourRows<DraygonHealthBand> healthBands;
 
     /// <summary>Keeps every complete installed colour set.</summary>
     /// <param name="intro">The opening's <see cref="DraygonColorDefinitions.IntroCount"/> colours.</param>
@@ -31,11 +31,11 @@ public sealed partial class DraygonColorCatalog
     internal DraygonColorCatalog(RgbColor[] intro, RgbColor[] background, RgbColor[] sprite, RgbColor[] whiteFlash,
         IReadOnlyDictionary<DraygonHealthBand, RgbColor[]> healthBands)
     {
-        this.intro = new InstalledColourRows(intro, DraygonColorDefinitions.IntroCount, "Draygon intro");
-        this.background = new InstalledColourRows(background, DraygonColorDefinitions.BackgroundCount, "Draygon background");
-        this.sprite = new InstalledColourRows(sprite, DraygonColorDefinitions.SpriteCount, "Draygon sprite");
-        this.whiteFlash = new InstalledColourRows(whiteFlash, DraygonColorDefinitions.WhiteFlashCount, "Draygon white flash");
-        this.healthBands = new InstalledKeyedColourRows<DraygonHealthBand>(healthBands, DraygonHealthBandDefinitions.HighestFirst,
+        this.intro = new ColourRows(intro, DraygonColorDefinitions.IntroCount, "Draygon intro");
+        this.background = new ColourRows(background, DraygonColorDefinitions.BackgroundCount, "Draygon background");
+        this.sprite = new ColourRows(sprite, DraygonColorDefinitions.SpriteCount, "Draygon sprite");
+        this.whiteFlash = new ColourRows(whiteFlash, DraygonColorDefinitions.WhiteFlashCount, "Draygon white flash");
+        this.healthBands = new KeyedColourRows<DraygonHealthBand>(healthBands, DraygonHealthBandDefinitions.HighestFirst,
             DraygonColorDefinitions.HealthBandColorCount, "Draygon health band");
     }
 

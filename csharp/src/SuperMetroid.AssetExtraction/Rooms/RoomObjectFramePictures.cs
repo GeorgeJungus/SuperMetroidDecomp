@@ -1,5 +1,5 @@
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 
 using SuperMetroid.Core.Rooms.RoomObjects;
@@ -15,34 +15,34 @@ internal sealed partial class RoomObjectFramePictures
     /// <summary>Each room object's family: its name and how its frames are pictured.</summary>
     internal static IReadOnlyList<RoomObjectFramePictureFamily> Families { get; } =
     [
-        Of(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockFrames.Family),
-        Of(GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName, RoomObjectGrappleBlockFrames.Family),
-        Of(GameInstallationLayout.RoomObjectStationVisualDirectoryName, RoomObjectStationFrames.Family),
-        Of(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, RoomObjectBlueDoorFrames.Family),
-        Of(GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName, RoomObjectColoredDoorFrames.Family),
-        Of(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, RoomObjectGreyDoorFrames.Family),
-        Of(GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName, RoomObjectEyeDoorFrames.Family),
-        Of(GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName, RoomObjectMotherBrainGlassFrames.Family),
-        Of(GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName, RoomObjectNoobTubeFrames.Family),
-        Of(GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName, RoomObjectDownwardGateFrames.Family),
-        Of(GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName, RoomObjectElevatorPlatformFrames.Family),
-        Of(GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName, RoomObjectEscapeGateFrames.Family),
-        Of(GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName, RoomObjectBombTorizoHandFrames.Family),
-        Of(GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName, RoomObjectDraygonCannonFrames.Family),
-        Of(GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName, RoomObjectPhantoonDoorFrames.Family),
-        Of(GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName, RoomObjectChozoStatueFrames.Family),
-        Of(GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreFrames.Family),
-        Of(GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName, RoomObjectTourianAccessFrames.Family),
-        Of(GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterFrames.Family),
-        Of(GameInstallationLayout.RoomObjectMaridiaElevatubeVisualDirectoryName, RoomObjectMaridiaElevatubeFrames.Family),
-        Of(GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName, RoomObjectSporeSpawnCeilingFrames.Family),
-        Of(GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName, RoomObjectSamusEaterFrames.Family),
-        Of(GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallFrames.Family),
-        Of(GameInstallationLayout.RoomObjectKraidVisualDirectoryName, RoomObjectKraidFrames.Family),
-        Of(GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName, RoomObjectCrocomireFrames.Family),
-        Of(GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName, RoomObjectMotherBrainFakeDeathFrames.Family),
-        Checked(GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName, RoomObjectCollectibleFrames.Family, RoomObjectCollectibleFrames.VerifyBlockPairs),
-        Of(GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallFrames.Family),
+        Of(AssetFamilyNames.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockFrames.Family),
+        Of(AssetFamilyNames.RoomObjectGrappleBlockVisualDirectoryName, RoomObjectGrappleBlockFrames.Family),
+        Of(AssetFamilyNames.RoomObjectStationVisualDirectoryName, RoomObjectStationFrames.Family),
+        Of(AssetFamilyNames.RoomObjectBlueDoorVisualDirectoryName, RoomObjectBlueDoorFrames.Family),
+        Of(AssetFamilyNames.RoomObjectColoredDoorVisualDirectoryName, RoomObjectColoredDoorFrames.Family),
+        Of(AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, RoomObjectGreyDoorFrames.Family),
+        Of(AssetFamilyNames.RoomObjectEyeDoorVisualDirectoryName, RoomObjectEyeDoorFrames.Family),
+        Of(AssetFamilyNames.RoomObjectMotherBrainGlassVisualDirectoryName, RoomObjectMotherBrainGlassFrames.Family),
+        Of(AssetFamilyNames.RoomObjectNoobTubeVisualDirectoryName, RoomObjectNoobTubeFrames.Family),
+        Of(AssetFamilyNames.RoomObjectDownwardGateVisualDirectoryName, RoomObjectDownwardGateFrames.Family),
+        Of(AssetFamilyNames.RoomObjectElevatorPlatformVisualDirectoryName, RoomObjectElevatorPlatformFrames.Family),
+        Of(AssetFamilyNames.RoomObjectEscapeGateVisualDirectoryName, RoomObjectEscapeGateFrames.Family),
+        Of(AssetFamilyNames.RoomObjectBombTorizoHandVisualDirectoryName, RoomObjectBombTorizoHandFrames.Family),
+        Of(AssetFamilyNames.RoomObjectDraygonCannonVisualDirectoryName, RoomObjectDraygonCannonFrames.Family),
+        Of(AssetFamilyNames.RoomObjectPhantoonDoorVisualDirectoryName, RoomObjectPhantoonDoorFrames.Family),
+        Of(AssetFamilyNames.RoomObjectChozoStatueVisualDirectoryName, RoomObjectChozoStatueFrames.Family),
+        Of(AssetFamilyNames.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreFrames.Family),
+        Of(AssetFamilyNames.RoomObjectTourianAccessVisualDirectoryName, RoomObjectTourianAccessFrames.Family),
+        Of(AssetFamilyNames.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterFrames.Family),
+        Of(AssetFamilyNames.RoomObjectMaridiaElevatubeVisualDirectoryName, RoomObjectMaridiaElevatubeFrames.Family),
+        Of(AssetFamilyNames.RoomObjectSporeSpawnCeilingVisualDirectoryName, RoomObjectSporeSpawnCeilingFrames.Family),
+        Of(AssetFamilyNames.RoomObjectSamusEaterVisualDirectoryName, RoomObjectSamusEaterFrames.Family),
+        Of(AssetFamilyNames.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallFrames.Family),
+        Of(AssetFamilyNames.RoomObjectKraidVisualDirectoryName, RoomObjectKraidFrames.Family),
+        Of(AssetFamilyNames.RoomObjectCrocomireVisualDirectoryName, RoomObjectCrocomireFrames.Family),
+        Of(AssetFamilyNames.RoomObjectMotherBrainFakeDeathVisualDirectoryName, RoomObjectMotherBrainFakeDeathFrames.Family),
+        Checked(AssetFamilyNames.RoomObjectCollectibleVisualDirectoryName, RoomObjectCollectibleFrames.Family, RoomObjectCollectibleFrames.VerifyBlockPairs),
+        Of(AssetFamilyNames.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallFrames.Family),
     ];
 
     /// <summary>Each family's frames' pictures, by family name and then by the frame's name.</summary>

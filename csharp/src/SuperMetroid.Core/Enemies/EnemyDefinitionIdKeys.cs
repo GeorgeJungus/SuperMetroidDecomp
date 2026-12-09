@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Enemies;
 internal static partial class EnemyDefinitionIdKeys
 {
     /// <summary>Each EnemyDefinitionId member's installed key.</summary>
-    internal static InstalledKeys<EnemyDefinitionId> Installed { get; } = new(new Dictionary<EnemyDefinitionId, string>
+    internal static WrittenKeys<EnemyDefinitionId> Written { get; } = new(new Dictionary<EnemyDefinitionId, string>
     {
         [EnemyDefinitionId.Boyon] = "Boyon",
         [EnemyDefinitionId.MamaTurtle] = "MamaTurtle",

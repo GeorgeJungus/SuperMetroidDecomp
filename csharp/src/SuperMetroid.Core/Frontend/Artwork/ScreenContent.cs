@@ -80,7 +80,7 @@ public partial record ScreenContent : IGameplayPresentationContent
     public required CeresHazeTints CeresHaze { get; init; }
 
     /// <summary>The glow colours Power Bomb, Crystal Flash, and Ceres explosions add to the scene, separate from Samus's suit colours.</summary>
-    public required InstalledPowerBombGlowColors PowerBombGlowColors { get; init; }
+    public required PowerBombGlowColorSet PowerBombGlowColors { get; init; }
 
     /// <summary>The Speed Booster delays the getaway's wing frames leave behind for the unauthored cadence.</summary>
     public required CeresRidleyGetawayBoostDelays CeresRidleyGetawayBoostDelays { get; init; }

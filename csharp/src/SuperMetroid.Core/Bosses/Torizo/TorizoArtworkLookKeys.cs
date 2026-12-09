@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 internal static partial class TorizoArtworkLookKeys
 {
     /// <summary>Each TorizoArtworkLook member's installed key.</summary>
-    internal static InstalledKeys<TorizoArtworkLook> Installed { get; } = new(new Dictionary<TorizoArtworkLook, string>
+    internal static WrittenKeys<TorizoArtworkLook> Written { get; } = new(new Dictionary<TorizoArtworkLook, string>
     {
         [TorizoArtworkLook.ChozoCrumbled] = "ChozoCrumbled",
         [TorizoArtworkLook.EyesDark] = "EyesDark",

@@ -23,7 +23,7 @@ public static partial class RoomObjectSporeSpawnCeilingFrames
         RoomObjectFrameExtractor.DrawFamily("Spore Spawn ceiling", All, VisualId);
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of the clear and crumble frames.</summary>
@@ -43,7 +43,7 @@ public static partial class RoomObjectSporeSpawnCeilingFrames
         VisualId(RoomObjectDrawIdentity.FrameOf<SporeSpawnCeilingDraw>(request, "Spore Spawn ceiling draw with a visual ID"));
 
     /// <summary>Names the clear layout and the three successive crumble appearances for visual editing.</summary>
-    internal static string VisualId(SporeSpawnCeilingDraw frame) => SporeSpawnCeilingDrawKeys.Installed.Of(frame);
+    internal static string VisualId(SporeSpawnCeilingDraw frame) => SporeSpawnCeilingDrawKeys.Written.Of(frame);
 
     /// <summary>The draw list of <paramref name="draw"/>, which must be one of the Spore Spawn ceiling draws.</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a Spore Spawn ceiling draw.</exception>

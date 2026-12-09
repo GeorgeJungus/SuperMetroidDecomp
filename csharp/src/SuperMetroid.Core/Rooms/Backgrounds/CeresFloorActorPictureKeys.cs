@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.Backgrounds;
 internal static partial class CeresFloorActorPictureKeys
 {
     /// <summary>Each CeresFloorActorPicture member's installed key.</summary>
-    internal static InstalledKeys<CeresFloorActorPicture> Installed { get; } = new(new Dictionary<CeresFloorActorPicture, string>
+    internal static WrittenKeys<CeresFloorActorPicture> Written { get; } = new(new Dictionary<CeresFloorActorPicture, string>
     {
         [CeresFloorActorPicture.ElevatorLight] = "ElevatorLight",
         [CeresFloorActorPicture.ElevatorDark] = "ElevatorDark",

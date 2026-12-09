@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 internal static partial class UnplacedEnemyArtworkKeys
 {
     /// <summary>Each UnplacedEnemyArtwork member's key.</summary>
-    internal static InstalledKeys<UnplacedEnemyArtwork> Installed { get; } = new(new Dictionary<UnplacedEnemyArtwork, string>
+    internal static WrittenKeys<UnplacedEnemyArtwork> Written { get; } = new(new Dictionary<UnplacedEnemyArtwork, string>
     {
         [UnplacedEnemyArtwork.Stoke] = "Stoke",
         [UnplacedEnemyArtwork.DeadSidehopperLivingTiles] = "DeadSidehopperLivingTiles",

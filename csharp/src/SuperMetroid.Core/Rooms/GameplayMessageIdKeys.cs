@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms;
 internal static partial class GameplayMessageIdKeys
 {
     /// <summary>Each GameplayMessageId member's installed key.</summary>
-    internal static InstalledKeys<GameplayMessageId> Installed { get; } = new(new Dictionary<GameplayMessageId, string>
+    internal static WrittenKeys<GameplayMessageId> Written { get; } = new(new Dictionary<GameplayMessageId, string>
     {
         [GameplayMessageId.EnergyTank] = "EnergyTank",
         [GameplayMessageId.MissileTank] = "MissileTank",

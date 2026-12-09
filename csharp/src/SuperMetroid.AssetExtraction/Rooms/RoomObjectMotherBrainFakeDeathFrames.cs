@@ -31,7 +31,7 @@ public static partial class RoomObjectMotherBrainFakeDeathFrames
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } = CreateFamily();
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
-    internal static InstalledMotherBrainFakeDeathFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+    internal static MotherBrainFakeDeathFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
@@ -68,7 +68,7 @@ public static partial class RoomObjectMotherBrainFakeDeathFrames
             layouts.Add(new(draw, RoomObjectShapeRun.Layout(draw, shape, frameRuns), id));
         }
         void AddFrame(MotherBrainFakeDeathDraw frame) =>
-            Add(MotherBrainFakeDeathDraws.Family, MotherBrainFakeDeathDraws.Family.Of(frame), runs[frame], MotherBrainFakeDeathDrawKeys.Installed.Of(frame));
+            Add(MotherBrainFakeDeathDraws.Family, MotherBrainFakeDeathDraws.Family.Of(frame), runs[frame], MotherBrainFakeDeathDrawKeys.Written.Of(frame));
 
         AddFrame(MotherBrainFakeDeathDraw.FillWall);
         AddFrame(MotherBrainFakeDeathDraw.EscapeDoor);

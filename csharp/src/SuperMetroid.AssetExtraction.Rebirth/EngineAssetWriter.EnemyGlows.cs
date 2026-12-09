@@ -431,7 +431,7 @@ public sealed partial class EngineAssetWriter
             }
         }
 
-        InstallationWork.For(0, pictures.Count, index =>
+        ExtractionWork.For(0, pictures.Count, index =>
         {
             (int enemy, string picture) = pictures[index];
             RgbaPixel[] pixels = _tree.ReadPicture(picture, out Extent16<ImagePixels> size);
