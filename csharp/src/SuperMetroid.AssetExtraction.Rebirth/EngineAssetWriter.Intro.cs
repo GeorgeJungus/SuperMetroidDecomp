@@ -33,9 +33,9 @@ public sealed partial class EngineAssetWriter
         ImportIntroCinematicArtwork intro = _cartridge.Intro;
         IntroBackdrops backdrops = IntroBackdropFiles.Decode(intro.Palette, intro.FlightPalette);
         return new IntroCinematicArtwork(backdrops.Opening,
-            new CeresFlightArtwork(backdrops.CeresFlight, CeresFlightActorLayoutFile.Compile(IntroArtworkDecoder.FlightActorsDocument(_cartridge.Cartridge))),
-            new CeresDestructionArtwork(CeresRevealActorLayoutFile.Compile(IntroArtworkDecoder.RevealActorsDocument(_cartridge.Cartridge)),
-                CeresDestructionActorLayoutFile.Compile(IntroArtworkDecoder.DestructionActorsDocument(_cartridge.Cartridge))));
+            new CeresFlightArtwork(backdrops.CeresFlight, IntroArtworkDecoder.FlightActors(_cartridge.Cartridge)),
+            new CeresDestructionArtwork(IntroArtworkDecoder.RevealActors(_cartridge.Cartridge),
+                IntroArtworkDecoder.DestructionActors(_cartridge.Cartridge)));
     }
 
     /// <summary>Writes the opening's data file and everything it names.</summary>
