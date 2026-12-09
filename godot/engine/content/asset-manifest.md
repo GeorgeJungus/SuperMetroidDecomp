@@ -43,7 +43,7 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `bosses/mother_brain_ring.json` | `MotherBrainRing` | floor, mouth_updates, top, view_right |
 | `bosses/mother_brain_turret.json` | `MotherBrainTurret` | contact_damage, health, least_fire_wait, least_turn_wait, smoke_effect, view_across, view_down, view_height, view_width |
 | `bosses/mother_brain_turret_bullet.json` | `MotherBrainTurretBullet` | smoke_timeline |
-| `bosses/phantoon.json` | `Phantoon` | big_explosion_effect, big_explosion_sound, contact_damage, death_drops, dying_cry, fade_steps, flame_sound, health, rage_sound, round_damage, shot_cry, small_explosion_effect, small_explosion_sound |
+| `bosses/phantoon.json` | `Phantoon` | big_explosion_effect, big_explosion_sound, contact_damage, death_drops, dying_cry, fade_steps, flame_sound, health, rage_sound, round_damage, shot_cry, small_explosion_effect, small_explosion_sound, spiral_sound |
 | `bosses/phantoon_flame.json` | `PhantoonFlame` | burning_timeline, drift_speed, falling_timeline, gravity, landing_drop, landing_pause, landing_timeline, leap_speed, rain_impact_timeline, rain_sound, resting_timeline, ring_hold_updates, ring_radius |
 | `bosses/ridley.json` | `Ridley` | arena_reveal_step_updates, arena_reveal_updates, baby_cry_sound, before_roar_updates, body_fade_step_updates, bounce_sound, contact_damage, death_drops, death_lunges, dust_effect, explosion_effect, explosion_sound, eye_fade_step_updates, eye_hold_updates, fade_steps, health, hit_flash_updates, hits_to_drive_off, piece_end_effect, reveal_delay, roar_hold_updates, roar_sound, samus_low_energy, tail_damage, tail_tip_arc_start, touch_margin_across, touch_margin_down, touch_window_height, touch_window_width, wounded_health |
 | `bosses/ridley_fireball.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
@@ -784,7 +784,7 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `pause/pause.json` | `game/pause/PauseScreen.cs` |
 | `rooms/escape_shaft_wall_blast.json` | `game/rooms/crateria/climb.tscn` |
 | `rooms/scroll_layouts.json` | `game/compatibility/KeptScrollCells.cs` |
-| `samus/colours.json` | `game/samus/Samus.Colours.cs` |
+| `samus/colours.json` | `game/samus/Samus.Colours.cs`, `game/sprites/SamusSpriteImport.cs` |
 | `samus/death.json` | `game/samus/DeathMode.cs` |
 | `samus/shots/missile_burst.json` | `game/menus/GraphicsPreview.cs` |
 | `text/emergency.png` | `game/rooms/ceres/ceres_ridley.tscn` |

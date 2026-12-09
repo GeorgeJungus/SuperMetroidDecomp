@@ -84,6 +84,10 @@ public partial class Phantoon : Enemy
     [Export, DataValue("flame_sound")]
     public string FlameSound { get; set; } = "";
 
+    /// <summary>The sound of the spiral of eight flames it throws out as its eye opens, by name.</summary>
+    [Export, DataValue("spiral_sound")]
+    public string SpiralSound { get; set; } = "";
+
     /// <summary>Its cry when shot, by name.</summary>
     [Export, DataValue("shot_cry")]
     public string ShotCry { get; set; } = "";
@@ -584,6 +588,7 @@ public partial class Phantoon : Enemy
                 _nextIsRain = false;
                 for (int flame = 0; flame < 8; flame++)
                     ((PhantoonFlame)Fire("flame", FlameCentre, PixelVelocity.Zero)).Spiral(this, 224 - flame * (Turns.PerTurn / 8));
+                Sound(SpiralSound);
                 break;
 
             case Phase.EyeTracks:
