@@ -148,6 +148,10 @@ or one global pause flag (including `SceneTree.paused`) for them.
 
 A state that stops all of play (a message, the pause screen, a room transition) is a `GameMode` laid over the
 playing mode: it names the mode it keeps, that mode stays on screen and is not stepped, and control returns to it.
+One that cuts off every sound as it opens (a message box whose style says so, this game's pause screen) has the
+player ask again for the sounds of what it is doing as play resumes (`Player.ResumeSoundsAfterSilence`): play asks
+once the last of a run of messages hands back, before the rest of the update they suspended; the pause, as it
+restores play.
 Where play is to go on beneath such a mode for a while (this game's pause screen darkens the screen over play
 that is still running, and brightens it again the same way), the mode laid over steps the playing mode itself for
 those updates (`PlayingMode.PlayBeneath`), on terms that say what it holds off meanwhile (`PlayTerms`: the

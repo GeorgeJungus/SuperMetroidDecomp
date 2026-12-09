@@ -58,6 +58,9 @@ public static class Sounds
     /// <summary>The speed booster reaching full speed.</summary>
     public const string SpeedBooster = "room_speed_booster";
 
+    /// <summary>The speed booster's sound at full boost going on sounding after something silenced it.</summary>
+    public const string SpeedBoosterResumed = "room_resumed_speed_booster";
+
     /// <summary>A shine being stored.</summary>
     public const string StoredShine = "room_stored_shinespark";
 

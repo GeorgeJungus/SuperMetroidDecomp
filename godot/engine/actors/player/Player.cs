@@ -1093,6 +1093,12 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     {
     }
 
+    /// <summary>
+    /// Asks again for the sounds of what the player is doing, after something cut off every sound: called as play
+    /// resumes once the messages that cut them off have handed back, and by a game's own screens that cut them off.
+    /// </summary>
+    public abstract void ResumeSoundsAfterSilence();
+
     /// <summary>Puts the player where they arrive in a room, with the speed and facing they arrive with.</summary>
     public void Arrive(PixelPosition place, PixelVelocity velocity, Facing facing)
     {
