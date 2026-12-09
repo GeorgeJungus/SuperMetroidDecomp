@@ -8,11 +8,6 @@ public static partial class ProjectileSpriteDefinitions
 {
     /// <summary>Maximum sprite parts allowed in one authored composition, 128, matching the screen's sprite capacity rather than an animation-frame count.</summary>
     public const int MaximumParts = 128;
-    /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>
-    public const int TileColumns = 16;
-    /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>
-    public const int TileRows = 32;
-
     /// <summary>The Power beam fired left: one character, which the Wave beam's centre, Ice's star and the Spazer and Plasma startups' first strip also show.</summary>
     private static readonly ProjectileSpriteId PowerLeft = new(ProjectileSpriteGroup.Power, "Left");
     /// <summary>The Power beam fired up left, which Ice's cross also shows.</summary>

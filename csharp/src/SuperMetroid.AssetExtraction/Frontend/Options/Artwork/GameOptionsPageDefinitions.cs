@@ -14,8 +14,6 @@ public static partial class GameOptionsPageDefinitions
     public const int MenuTilemapWidth = 32;
     /// <summary>Rows in each options page, including rows outside the visible screen.</summary>
     public const int MenuTilemapHeight = 32;
-    /// <summary>Height in characters of the atlas addressed by authored background cells.</summary>
-    public const int CharacterRows = 32;
     /// <summary>Width in tile cells of a controller-button label patch: three.</summary>
     public const int ControllerLabelWidth = ControllerLabels.WidthInTiles;
     /// <summary>Height in tile cells of a controller-button label patch: two.</summary>

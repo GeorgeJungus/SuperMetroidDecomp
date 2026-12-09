@@ -9,8 +9,6 @@ public static partial class MapTileAtlasFormat
     public const int Width = TileColumns * 8;
     /// <summary>Required PNG height of 64 pixels, covering eight character rows.</summary>
     public const int Height = 64;
-    /// <summary>The eight 8-pixel character rows the atlas's height covers.</summary>
-    public const int TileRows = Height / 8;
     /// <summary>8192 compiled bytes: 256 characters with 32 planar bytes per 8-by-8 4-bpp character.</summary>
     public const int ByteCount = Width * Height / 2;
 }

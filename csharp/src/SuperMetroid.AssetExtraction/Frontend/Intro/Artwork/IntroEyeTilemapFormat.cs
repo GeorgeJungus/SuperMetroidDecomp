@@ -6,10 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 /// <summary>Stable identities and rectangle shape of the four portrait eye drawings. The extracted cells are the drawings; timing and pixels are outside this retained scope.</summary>
 public static partial class IntroEyeTilemapFormat
 {
-    /// <summary>Supported eye-frame document schema revision.</summary>
-    public const int Version = 1;
-    /// <summary>Number of ordered eye drawings in the blink selector.</summary>
-    public const int FrameCount = 4;
     /// <summary>Number of BG cells across each eye rectangle.</summary>
     public const int Columns = 3;
     /// <summary>Number of BG cells down each eye rectangle.</summary>

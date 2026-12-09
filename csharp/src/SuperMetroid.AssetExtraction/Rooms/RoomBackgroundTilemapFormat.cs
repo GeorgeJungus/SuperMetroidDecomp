@@ -3,8 +3,6 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// <summary>Editable tile-reference schema limits and file names for library-background maps.</summary>
 public static partial class RoomBackgroundTilemapFormat
 {
-    /// <summary>Required tilemap document schema revision.</summary>
-    public const int Version = 1;
     /// <summary>Character-sheet columns used to split a ten-bit native character index into editable column/row selectors.</summary>
     public const int TileColumns = 32;
     /// <summary>Character-sheet rows exposed by the schema; with 32 columns covers all 1024 native character selectors.</summary>

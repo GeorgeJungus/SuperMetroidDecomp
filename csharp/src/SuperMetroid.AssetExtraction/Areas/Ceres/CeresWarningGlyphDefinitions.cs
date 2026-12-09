@@ -7,8 +7,6 @@ namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 /// </summary>
 internal static partial class CeresWarningGlyphDefinitions
 {
-    /// <summary>Supported warning-overlay schema revision; 3 holds each Japanese subtitle line as one page of two rows (#2425).</summary>
-    internal const int Version = 3;
     /// <summary>$A6:C4D9: the warning text's characters begin at character $182, where its Latin letters start.</summary>
     internal const int WarningFirstCharacter = 386;
 }
