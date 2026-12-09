@@ -10,18 +10,22 @@ using SuperMetroid.AssetExtraction.Frontend.GameOver;
 using SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Menus;
 using SuperMetroid.AssetExtraction.Frontend.Map;
+using System.Security.Cryptography;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
-/// <summary>Decodes the game-over screen.</summary>
+/// <summary>Reads the game-over screen from the cartridge.</summary>
 public static partial class GameOverPresentationExtractor
 {
-    /// <summary>Imports game-over text, Baby and egg artwork, cursor frames, and Baby palettes after verifying the compiled native animation sequence.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying game-over text, spritemaps, palettes, and Baby instruction records.</param>
-    /// <remarks>Checks Baby frame durations, spritemap and palette pointers, sound handoffs, and restart markers; those dispatcher mechanics remain compiled.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The native animation differs from its compiled definitions, text escapes the 32x32 page, or presentation validation fails.</exception>
-    internal static GameOverPresentationDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The game-over page with its text written in, the Baby's, egg's and cursor's compositions, the Baby's four colourings,
+    /// and the places and cursor timing the game is given, checking the Baby's animation against the cartridge's records.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">The Baby's animation is not the cartridge's, text escapes the page, or a colour has its top bit set.</exception>
+    internal static GameOverSourcePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         VerifyCompiledAnimation(bus);
@@ -31,46 +35,25 @@ public static partial class GameOverPresentationExtractor
         foreach (GameOverTextStream stream in GameOverTexts.All)
             LoadText(stream);
 
-        var cells = new MapPresentationCell[tilemap.Length];
-        for (int index = 0; index < tilemap.Length; index++)
-            cells[index] = MapPresentationCell.Of(BackgroundTileWords.ToTile(tilemap[index]), MapTileAtlasFormat.TileColumns);
-
-        var sprites = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (GameOverBabyFrame frame in GameOverSheetComposer.BabyFrames)
-            sprites.Add(GameOverPresentationNames.BabyFrameName(frame),
-                MenuSpriteExtractor.Read(bus, GameOverBabyAnimationDefinitions.Spritemaps.Word(frame)));
-        sprites.Add(GameOverPresentationDefinitions.EggFrame, MenuSpriteExtractor.Read(bus, GameOverSourceDefinitions.EggSpritemap));
-        foreach (MenuMissileFrame frame in MenuMissileAnimationDefinitions.Roll)
+        var babySprites = Enum.GetValues<GameOverBabyFrame>().ToDictionary(frame => frame, frame => MenuSpriteCompiler.Compile(
+            MenuSpriteExtractor.Read(bus, GameOverBabyAnimationDefinitions.Spritemaps.Word(frame)), $"game-over {GameOverPresentationNames.BabyFrameName(frame)}"));
+        SpriteComposition eggSprite = MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, GameOverSourceDefinitions.EggSpritemap),
+            $"game-over {GameOverPresentationDefinitions.EggFrame}");
+        Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites = MenuMissileAnimationDefinitions.Roll.ToDictionary(frame => frame,
+            frame => MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)), $"game-over {MenuMissileFrames.Name(frame)}"));
+        var palettes = Enum.GetValues<GameOverBabyColouring>().ToDictionary(palette => palette, palette => CartridgeColours.Row(bus,
+            GameOverSourceDefinitions.SpriteBank | GameOverBabyAnimationDefinitions.PalettePointers.Word(palette), GameOverPresentationFormat.BabyPaletteColorCount,
+            $"Game-over Baby palette {palette}"));
+        var presentation = new GameOverPresentation(new GameOverPlacements
         {
-            sprites.Add(MenuMissileFrames.Name(frame),
-                MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)));
-        }
-
-        var palettes = new Dictionary<string, ushort[]>(StringComparer.Ordinal);
-        foreach (GameOverBabyColouring palette in Enum.GetValues<GameOverBabyColouring>())
-        {
-            var colors = new ushort[GameOverPresentationFormat.BabyPaletteColorCount];
-            int pointer = GameOverBabyAnimationDefinitions.PalettePointers.Word(palette);
-            for (int color = 0; color < colors.Length; color++)
-                colors[color] = ReadBank82Word(unchecked((ushort)(pointer + color * 2)));
-            palettes.Add(GameOverBabyPaletteNames.BabyPaletteName(palette), colors);
-        }
-
-        return new()
-        {
-            Version = GameOverPresentationFormat.Version,
-            Tilemap = cells,
-            Sprites = sprites,
-            BabyPalettes = palettes,
             BabyAnchor = new(GameOverSourceDefinitions.BabyX, GameOverSourceDefinitions.BabyY),
             CursorX = GameOverSourceDefinitions.MissileX,
             YesCursorY = GameOverSourceDefinitions.YesMissileY,
             NoCursorY = GameOverSourceDefinitions.NoMissileY,
-            BabyPalette = GameOverSourceDefinitions.BabyPalette,
-            EggPalette = GameOverSourceDefinitions.EggPalette,
-            CursorPalette = MenuRenderDefinitions.ObjectPalette,
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
-        };
+        });
+        return new GameOverSourcePresentation(presentation, [.. tilemap.Select(word => BackgroundTileWords.ToTile(word))], new GameOverBabyPaint(palettes),
+            babySprites, eggSprite, cursorSprites, GameOverSourceDefinitions.BabyPalette, GameOverSourceDefinitions.EggPalette, MenuRenderDefinitions.ObjectPalette);
 
         void LoadText(GameOverTextStream stream)
         {
@@ -101,8 +84,6 @@ public static partial class GameOverPresentationExtractor
             }
         }
 
-        ushort ReadBank82Word(int pointer) =>
-            RomDataReader.ReadWordFixedBank(bus, GameOverSourceDefinitions.SpriteBank | pointer);
     }
 
     /// <summary>Compares each look of the Baby's animation, its duration, sprite and colours, its cries and its loop with the cartridge.</summary>
