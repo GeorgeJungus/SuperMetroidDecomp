@@ -57,15 +57,15 @@ public partial class EndingObjectSourceArtwork
     public RoomBackgroundTilemapAtlas Fragment(EndingExplosionPicture id) => Ensure.Listed(fragmentsById, id);
 
     /// <summary>Six editable atmospheric-cloud compositions.</summary>
-    internal EndingCloudSpritePresentation CloudSprites { get; }
+    internal CinematicSpriteFamilyFrames CloudSprites { get; }
     /// <summary>Sixteen editable Zebes-explosion compositions.</summary>
-    internal EndingExplosionSpritePresentation ExplosionSprites { get; }
+    internal CinematicSpriteFamilyFrames ExplosionSprites { get; }
     /// <summary>Fifty-six editable completion-message and clear-time compositions.</summary>
     public EndingCompletionTextSpritePresentation CompletionTextSprites { get; }
     /// <summary>Thirty-seven editable post-credits Samus reward compositions.</summary>
-    internal EndingRewardSpritePresentation RewardSprites { get; }
+    internal CinematicSpriteFamilyFrames RewardSprites { get; }
     /// <summary>Eight editable compositions for the final assembling logo.</summary>
-    internal EndingLogoSpritePresentation LogoSprites { get; }
+    internal CinematicSpriteFamilyFrames LogoSprites { get; }
 
     /// <summary>The compositions of <paramref name="family"/>: the ending's own, or the escaping animals' compiled pods.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The family is not an ending family.</exception>

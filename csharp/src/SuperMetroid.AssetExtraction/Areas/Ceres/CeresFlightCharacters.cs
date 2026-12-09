@@ -23,7 +23,7 @@ public sealed partial class CeresFlightCharacters : CeresFlightSourceArtwork
     /// <param name="sprites">The approach's compositions.</param>
     /// <param name="documents">The installed backdrop and actor placements.</param>
     private CeresFlightCharacters(byte[] floorCharacters, byte[] objectCharacters, byte[] floorMaps,
-        CeresFlightSpritePresentation sprites, CeresFlightSourceArtwork documents)
+        CinematicSpriteFamilyFrames sprites, CeresFlightSourceArtwork documents)
         : base(documents.Flight.Backdrop, documents.Flight.Actors)
     {
         FloorCharacters = floorCharacters;
@@ -33,14 +33,14 @@ public sealed partial class CeresFlightCharacters : CeresFlightSourceArtwork
     }
 
     /// <summary>Selected six-frame compositions for stars, station, asteroids, and vortex, shared with the Ceres destruction scene's sheets.</summary>
-    public CeresFlightSpritePresentation Sprites { get; }
+    public CinematicSpriteFamilyFrames Sprites { get; }
 
     /// <summary>Front 768 map bytes followed by rear 768 map bytes, which the import pictures into the flight's floors (#1467).</summary>
     public ReadOnlyMemory<byte> FloorMaps { get; }
 
     /// <summary>The approach's Mode-7 floor characters, its OBJ characters, its front and rear views and its sprites.</summary>
     internal static CeresFlightCharacters Of(byte[] floorCharacters, byte[] objectCharacters, byte[] floorMaps,
-        CeresFlightSpritePresentation sprites, CeresFlightSourceArtwork documents)
+        CinematicSpriteFamilyFrames sprites, CeresFlightSourceArtwork documents)
     {
         if (Ensure.NotNull(floorCharacters).Length != CeresFlightArtworkFileFormat.FloorByteCount ||
             Ensure.NotNull(objectCharacters).Length != CeresFlightArtworkFileFormat.ObjectByteCount ||

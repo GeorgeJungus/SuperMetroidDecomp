@@ -92,77 +92,15 @@ internal static partial class IntroArtworkDecoder
 
     /// <summary>The opening's nine sprite families and the destruction's.</summary>
     private static IntroCinematicSprites Sprites(ISnesAddressSpace bus) => new(
-        IntroCaretSpritePresentation.Compile(IntroCaretSpriteDocument(bus)),
-        IntroNextPageArrowSpritePresentation.Compile(IntroNextPageArrowSpriteDocument(bus)),
-        IntroMotherBrainSpritePresentation.Compile(IntroMotherBrainSpriteDocument(bus)),
-        IntroMotherBrainExplosionSpritePresentation.Compile(IntroMotherBrainExplosionSpriteDocument(bus)),
-        IntroRinkaSpritePresentation.Compile(IntroRinkaSpriteDocument(bus)),
-        IntroEggEffectSpritePresentation.Compile(IntroEggEffectSpriteDocument(bus)),
-        IntroDiscoveryActorSpritePresentation.Compile(IntroDiscoveryActorSpriteDocument(bus)),
-        IntroScientistSpritePresentation.Compile(IntroScientistSpriteDocument(bus)),
-        CeresDestructionSpritePresentation.Compile(CeresDestructionSpriteDocument(bus)));
-
-    /// <summary>The opening's frames of the caret.</summary>
-    internal static IntroCaretSpriteDocument IntroCaretSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroCaretSpriteVersion.Current.Revision, Frames = Frames(bus, IntroCaretSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the next-page arrow.</summary>
-    internal static IntroNextPageArrowSpriteDocument IntroNextPageArrowSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroNextPageArrowSpriteFormat.Version, Frames = Frames(bus, IntroNextPageArrowSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of Mother Brain.</summary>
-    internal static IntroMotherBrainSpriteDocument IntroMotherBrainSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroMotherBrainSpriteFormat.Version, Frames = Frames(bus, IntroMotherBrainSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of Mother Brain's explosion.</summary>
-    internal static IntroMotherBrainExplosionSpriteDocument IntroMotherBrainExplosionSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroMotherBrainExplosionSpriteFormat.Version, Frames = Frames(bus, IntroMotherBrainExplosionSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the Rinkas.</summary>
-    internal static IntroRinkaSpriteDocument IntroRinkaSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroRinkaSpriteFormat.Version, Frames = Frames(bus, IntroRinkaSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the egg's effects.</summary>
-    internal static IntroEggEffectSpriteDocument IntroEggEffectSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroEggEffectSpriteFormat.Version, Frames = Frames(bus, IntroEggEffectSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the discovery's actors.</summary>
-    internal static IntroDiscoveryActorSpriteDocument IntroDiscoveryActorSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroDiscoveryActorSpriteFormat.Version, Frames = Frames(bus, IntroDiscoveryActorSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the scientists.</summary>
-    internal static IntroScientistSpriteDocument IntroScientistSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroScientistSpriteFormat.Version, Frames = Frames(bus, IntroScientistSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The Ceres destruction's frames.</summary>
-    internal static CeresDestructionSpriteDocument CeresDestructionSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresDestructionSpriteFormat.Version,
-        Frames = Frames(bus, CeresDestructionSpriteFrameDefinitions.Frames.Select(definition =>
-            (definition.Name, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount))),
-    };
-
-    /// <summary>The Ceres approach's frames.</summary>
-    internal static CeresFlightSpriteDocument CeresFlightSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresFlightSpriteFormat.Version, Frames = Frames(bus, CeresFlightSpriteDefinitions.Frames),
-    };
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroCaret, IntroCaretSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroNextPageArrow, IntroNextPageArrowSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroMotherBrain, IntroMotherBrainSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroMotherBrainExplosion, IntroMotherBrainExplosionSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroRinka, IntroRinkaSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroEggEffect, IntroEggEffectSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroDiscoveryActor, IntroDiscoveryActorSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroScientist, IntroScientistSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.CeresDestruction, CeresDestructionSpriteFrameDefinitions.Frames.Select(definition => new CinematicSpriteFrameDefinition(definition.Name, definition.Pose, definition.StockPartCount))));
 
     /// <summary>The opening's BG pages, portrait and narration pages, final line, eyes, the Zebes map and the destruction's maps.</summary>
     private static IntroCinematicLayouts Layouts(ISnesAddressSpace bus)
@@ -250,7 +188,7 @@ internal static partial class IntroArtworkDecoder
                 Exactly(CeresCinematicSourceDefinitions.FlightFloorCharacters, CeresFlightArtworkFileFormat.FloorByteCount, "Mode-7 characters"),
                 Exactly(CeresCinematicSourceDefinitions.FlightObjectCharacters, CeresFlightArtworkFileFormat.ObjectByteCount, "OBJ characters"),
                 ceresMaps.AsSpan(0, CeresFlightArtworkFileFormat.MapCellCount).ToArray(),
-                CeresFlightSpritePresentation.Compile(CeresFlightSpriteDocument(bus)), flight));
+                CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.CeresFlight, CeresFlightSpriteDefinitions.Frames), flight));
 
         static RoomCharacterAtlas Sheet(byte[] native, int expected, string name)
         {
@@ -297,16 +235,4 @@ internal static partial class IntroArtworkDecoder
         return colours;
     }
 
-    /// <summary>Each of a sprite family's definitions' frames, each read with the stock part count it names.</summary>
-    private static Dictionary<string, SpriteVisualPart[]> Frames(ISnesAddressSpace bus, IEnumerable<CinematicSpriteFrameDefinition> definitions) =>
-        Frames(bus, definitions.Select(definition => (definition.Name, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount)));
-
-    private static Dictionary<string, SpriteVisualPart[]> Frames(ISnesAddressSpace bus,
-        IEnumerable<(string Name, ushort Source, int StockPartCount)> frames)
-    {
-        var compiled = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach ((string name, ushort source, int stockPartCount) in frames)
-            compiled.Add(name, IntroCinematicSpriteFrameExtractor.Extract(bus, source, stockPartCount, name));
-        return compiled;
-    }
 }

@@ -17,9 +17,9 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 /// <param name="DiscoveryActor">Nineteen SR388 egg and confused-baby actor compositions.</param>
 /// <param name="Scientist">Six delivery/examination baby-Metroid compositions.</param>
 /// <param name="CeresDestruction">Station-blast and Zebes-reveal compositions; the approach's are the Ceres flight's.</param>
-public sealed partial record IntroCinematicSprites(IntroCaretSpritePresentation Caret, IntroNextPageArrowSpritePresentation NextPageArrow,
-    IntroMotherBrainSpritePresentation MotherBrain, IntroMotherBrainExplosionSpritePresentation MotherBrainExplosion,
-    IntroRinkaSpritePresentation Rinka, IntroEggEffectSpritePresentation EggEffect, IntroDiscoveryActorSpritePresentation DiscoveryActor,
-    IntroScientistSpritePresentation Scientist, CeresDestructionSpritePresentation CeresDestruction)
+public sealed partial record IntroCinematicSprites(CinematicSpriteFamilyFrames Caret, CinematicSpriteFamilyFrames NextPageArrow,
+    CinematicSpriteFamilyFrames MotherBrain, CinematicSpriteFamilyFrames MotherBrainExplosion,
+    CinematicSpriteFamilyFrames Rinka, CinematicSpriteFamilyFrames EggEffect, CinematicSpriteFamilyFrames DiscoveryActor,
+    CinematicSpriteFamilyFrames Scientist, CinematicSpriteFamilyFrames CeresDestruction)
 {
 }
