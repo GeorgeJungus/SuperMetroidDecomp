@@ -54,7 +54,8 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
             tables.CrystalFlash,
             projectiles.HyperBeamFxColors,
             samusBody.DeathPalettes,
-            maps.RoomPaletteFx);
+            maps.RoomPaletteFx,
+            cartridge.Cartridge);
         return new(
             projectiles,
             LoadStandardObjects(cartridge),
@@ -71,8 +72,14 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
     internal static SpriteArtwork LoadStandardObjects(DecodedCartridge cartridge) =>
         ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects), Ensure.NotNull(cartridge).StandardObjects.Characters.Span);
 
-    /// <summary>The shades every one of Samus's sheets is pre-coloured in (#1512), computed once.</summary>
-    internal IReadOnlyList<SheetShade> Shades => field ??= ShadeSources.Shades();
+    /// <summary>
+    /// The shades every one of Samus's sheets is pre-coloured in (#1512), with where the cartridge holds the colours each
+    /// reads from her palettes (#4757), computed once.
+    /// </summary>
+    internal IReadOnlyList<SamusShadeReading> Readings => field ??= ShadeSources.Readings();
+
+    /// <summary>The shades every one of Samus's sheets is pre-coloured in (#1512).</summary>
+    internal IReadOnlyList<SheetShade> Shades => field ??= [.. Readings.Select(reading => reading.Shade)];
 
     /// <summary>
     /// The sprite colours Samus is drawn with in the Power Suit with the power beam; the other suits and her colour

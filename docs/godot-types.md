@@ -1736,6 +1736,11 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   with every glow (`SamusGlow`: the colourings it shows in turn, each for so many updates, and the step it goes
   back to; `SamusGlowPlay` plays one whose colourings each hold for their updates); Her beams' colours are a colouring too, for the beams she has switched on, and colourings may be laid over it (a crystal flash's bubble and body): her pictures draw some of their colours from her beams', so these show on her over her suit's. `SamusVisual` shows her colouring on her picture and her echoes. Nothing tints her for a colouring her
   data has. What makes her glow keeps its own place in its glow and shows the next colouring in its turn.
+  The same file's `cartridge` section is for an imported sprite sheet (#4757): for every colouring, by the ink of
+  her sheets it colours, its colour and, where the cartridge reads it as it is from one of her palettes, that
+  colour's address; and the body pictures stored already coloured, with the colourings they show. A sheet made for
+  the cartridge rewrites those palettes from its own colours, and from these the game colours the sheet's pictures
+  as the cartridge, so rewritten, would show them.
 - **What colours her is chosen once an update** (`Samus.StepColours`), after she has moved and just before she
   is shown, from what she is doing, and set nowhere else while she is played. Each of her glows moves on while
   what makes it glow holds, and her suit shows the first that holds of: a drained Samus's glow in the hyper

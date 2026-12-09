@@ -40,14 +40,20 @@ internal static partial class PaletteFxSamusShades
         ColourEffectId.SamusLoadingPowerSuit, ColourEffectId.SamusLoadingVariaSuit, ColourEffectId.SamusLoadingGravitySuit,
     ];
 
-    /// <summary>Every record of her suit's groups, shaded from <paramref name="colours"/> over her sheets' suit inks.</summary>
+    /// <summary>
+    /// Every record of her suit's groups, shaded from <paramref name="colours"/> over her sheets' suit inks, with where the
+    /// cartridge holds each colour it writes.
+    /// </summary>
     /// <exception cref="InvalidDataException">A record has no colour in the import's palette-effect colours, or writes past her suit's colours.</exception>
-    internal static IReadOnlyList<SheetShade> Of(IPaletteFxColorSource colours)
+    internal static IReadOnlyList<SamusShadeReading> Of(IPaletteFxColorSource colours)
     {
         Ensure.NotNull(colours);
         ShownColourEffectFrame[] shown = PaletteFxRecordShades.ShownBy(SuitObjects);
-        return [.. shown.Where(entry => FirstSuitColours.ContainsKey(entry.Colours))
-            .Select(entry => PaletteFxRecordShades.Shade(entry.Colours, entry.Frame,
-                new InkRange(SamusSheetInks.Suit + FirstSuitColours[entry.Colours], SamusSheetInks.Suit + SamusSheetInks.GroupColours), colours))];
+        return [.. shown.Where(entry => FirstSuitColours.ContainsKey(entry.Colours)).Select(entry =>
+        {
+            var inks = new InkRange(SamusSheetInks.Suit + FirstSuitColours[entry.Colours], SamusSheetInks.Suit + SamusSheetInks.GroupColours);
+            return new SamusShadeReading(PaletteFxRecordShades.Shade(entry.Colours, entry.Frame, inks, colours),
+                ImmutableSortedDictionary.CreateRange(PaletteFxRecordShades.Addresses(entry.Colours, entry.Frame, inks)));
+        })];
     }
 }

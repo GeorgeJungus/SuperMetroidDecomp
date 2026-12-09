@@ -36,6 +36,24 @@ internal static partial class SamusBodySheetComposer
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs)
     {
         Ensure.NotNull(inputs);
+        (List<SheetFrameSource> frames, List<string> blank, Dictionary<string, PictureShade[]> colourings) = Frames(inputs);
+        return new SpriteSheetSources(frames, WithPoseColourings(inputs.SuitedColours(), frames, colourings, inputs.Shades),
+            ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades, Blank: blank);
+    }
+
+    /// <summary>
+    /// The body frames the sheet pictures already coloured, each with the shades whose colours it shows over the rows it
+    /// inks (<see cref="SamusBodyColouringDefinitions"/>, #4757): a sprite sheet made for the cartridge draws them in her
+    /// suit's colours, and they are coloured as the sheet pictures them.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, PictureShade[]> Colourings(SamusSheetInputs inputs) => Frames(Ensure.NotNull(inputs)).Colourings;
+
+    /// <summary>
+    /// The frame of every body the sheet pictures that shows anything, the bodies that show nothing, and the colouring of
+    /// each frame drawn in one.
+    /// </summary>
+    private static (List<SheetFrameSource> Frames, List<string> Blank, Dictionary<string, PictureShade[]> Colourings) Frames(SamusSheetInputs inputs)
+    {
         SamusBodyCharacterArtwork characters = inputs.SamusBody;
         var frames = new List<SheetFrameSource>();
         var blank = new List<string>();
@@ -73,8 +91,7 @@ internal static partial class SamusBodySheetComposer
                 blank.Add(body.Name);
             }
         }
-        return new SpriteSheetSources(frames, WithPoseColourings(inputs.SuitedColours(), frames, colourings, inputs.Shades),
-            ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades, Blank: blank);
+        return (frames, blank, colourings);
     }
 
     /// <summary>
