@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -9,22 +10,21 @@ using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Extracts the common $FFFE extended-enemy BG2 stream format. Only ordered
-/// tilemap writes enter JSON; component hitbox pointers remain cartridge-derived
-/// engine data and must never be interpreted as appearance overrides.
+/// Reads the common $FFFE extended-enemy BG2 stream format: each frame's ordered tilemap writes. Component hitbox pointers
+/// are the game's data and never part of a frame's look.
 /// </summary>
-internal static partial class EnemyBg2FrameFiles
+internal static partial class EnemyBg2FrameExtractor
 {
     /// <summary>
-    /// Extracts ordered BG2 tile writes from each extended frame, skipping mixed OAM components when allowed; each
-    /// cartridge tilemap entry is decoded once into the editable cell of the tile it places.
+    /// The ordered BG2 tile writes of each extended frame of <paramref name="definitions"/>, skipping mixed OAM components
+    /// when <paramref name="allowMixedOam"/>, keyed by the frame.
     /// </summary>
-    internal static EnemyBg2FrameDocument Document(ISnesAddressSpace bus,
-        ImmutableArray<EnemyFrameName> definitions, int version,
+    /// <exception cref="InvalidDataException">A frame's header, component or stream is not as the format requires.</exception>
+    internal static EnemyBg2FrameCatalog Decode(ISnesAddressSpace bus, ImmutableArray<EnemyFrameName> definitions,
         int maximumComponents, string family, bool allowMixedOam = false)
     {
         Ensure.NotNull(bus);
-        var frames = new Dictionary<string, EnemyBg2WriteDocument[]>(StringComparer.Ordinal);
+        var frames = new Dictionary<EnemyFrameId, EnemyBg2TilemapWrite[]>();
         foreach (EnemyFrameName frame in definitions)
         {
             SnesAddress location = EnemyFrameCartridgeLookup.Of(frame.Frame);
@@ -37,7 +37,7 @@ internal static partial class EnemyBg2FrameFiles
                 bus.ReadCartridgeByte(root + 1) != 0)
                 throw new InvalidDataException(
                     $"{family} frame {frame.Frame} at {location} has an invalid extended header.");
-            var writes = new List<EnemyBg2WriteDocument>();
+            var writes = new List<EnemyBg2TilemapWrite>();
             for (int component = 0; component < componentCount; component++)
             {
                 int record = root + 2 + component * 8;
@@ -81,28 +81,19 @@ internal static partial class EnemyBg2FrameFiles
                         x + count > EnemyBg2FrameLayout.TilemapWidth)
                         throw new InvalidDataException(
                             $"{family} BG2 stream ${bank:X2}:{stream:X4} crosses its tilemap row.");
-                    var tiles = new RoomBackgroundTilemapCell[count];
+                    var tiles = new BackgroundTile[count];
                     for (int tile = 0; tile < count; tile++)
-                        tiles[tile] = RoomBackgroundTilemapCell.Of(bus.ReadCartridgeWord((address + 4 + tile * 2)));
-                    writes.Add(new EnemyBg2WriteDocument
-                    {
-                        X = x,
-                        Y = y,
-                        Tiles = tiles,
-                    });
+                        tiles[tile] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord(address + 4 + tile * 2));
+                    writes.Add(new EnemyBg2TilemapWrite(first, tiles));
                     cursor = unchecked((ushort)(cursor + 4 + count * 2));
                 }
                 if (!terminated)
                     throw new InvalidDataException(
                         $"{family} BG2 stream ${bank:X2}:{stream:X4} has no terminator.");
             }
-            if (writes.Count == 0 || !frames.TryAdd(frame.Name, writes.ToArray()))
-                throw new InvalidDataException($"Duplicate {family} BG2 frame {frame.Name}.");
+            if (writes.Count == 0 || !frames.TryAdd(frame.Frame, [.. writes]))
+                throw new InvalidDataException($"{family} BG2 frame {frame.Name} is empty or repeats a native identity.");
         }
-        return new EnemyBg2FrameDocument
-        {
-            Version = version,
-            Frames = frames,
-        };
+        return new EnemyBg2FrameCatalog(frames);
     }
 }

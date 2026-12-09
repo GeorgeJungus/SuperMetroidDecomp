@@ -63,19 +63,19 @@ public sealed partial record BossSourceArtwork
     public required CrocomireMeltingArtwork CrocomireMelting { get; init; }
 
     /// <summary>Editable BG2 half of Crocomire's mixed fight-body frames.</summary>
-    public required CrocomireBg2FrameCatalog CrocomireBg2Frames { get; init; }
+    public required EnemyBg2FrameCatalog CrocomireBg2Frames { get; init; }
 
     /// <summary>Editable Phantoon BG2 tilemap frames; collision remains engine-owned.</summary>
-    public required PhantoonBg2FrameCatalog PhantoonBg2Frames { get; init; }
+    public required EnemyBg2FrameCatalog PhantoonBg2Frames { get; init; }
 
     /// <summary>Editable Draygon BG2 tilemap frames; collision remains engine-owned.</summary>
-    public required DraygonBg2FrameCatalog DraygonBg2Frames { get; init; }
+    public required EnemyBg2FrameCatalog DraygonBg2Frames { get; init; }
 
     /// <summary>Kraid's ordered BG2 tile references; null only for constructed fixtures.</summary>
     public required KraidBackgroundArtwork KraidBackground { get; init; }
 
     /// <summary>Editable BG2 body poses paired with the installed Mother Brain OAM limbs.</summary>
-    public required MotherBrainBodyBg2FrameCatalog MotherBrainBodyBg2Frames { get; init; }
+    public required EnemyBg2FrameCatalog MotherBrainBodyBg2Frames { get; init; }
 
     /// <summary>Six editable skeleton character uploads; death timing and VRAM positions stay fixed.</summary>
     public required CrocomireSkeletonArtwork CrocomireSkeleton { get; init; }

@@ -149,15 +149,15 @@ internal static partial class BossBodySheetComposer
             case BossBodyOwner.Kraid:
                 return KraidFrames(bosses.KraidBackground);
             case BossBodyOwner.Phantoon:
-                return EnemyFrames(bosses.PhantoonBg2Frames.Writes);
+                return EnemyFrames(bosses.PhantoonBg2Frames);
             case BossBodyOwner.Draygon:
-                return EnemyFrames(bosses.DraygonBg2Frames.Writes);
+                return EnemyFrames(bosses.DraygonBg2Frames);
             case BossBodyOwner.Crocomire:
                 CrocomireMeltingArtwork melting = bosses.CrocomireMelting;
-                return [.. EnemyFrames(bosses.CrocomireBg2Frames.Writes),
+                return [.. EnemyFrames(bosses.CrocomireBg2Frames),
                     .. MeltingOrder.SelectMany(image => CrocomireMeltStates(melting, image))];
             case BossBodyOwner.MotherBrain:
-                return EnemyFrames(bosses.MotherBrainBodyBg2Frames.Writes);
+                return EnemyFrames(bosses.MotherBrainBodyBg2Frames);
             default:
                 throw new InvalidDataException($"Undefined boss body owner {owner}.");
         }

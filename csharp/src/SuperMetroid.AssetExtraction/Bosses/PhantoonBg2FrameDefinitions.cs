@@ -10,12 +10,6 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// </summary>
 internal static partial class PhantoonBg2FrameDefinitions
 {
-    /// <summary>
-    /// Schema version of the extracted BG2 frame artwork file; 3 names each frame for the animation that first shows it
-    /// (#1623), 4 holds each picture once (#2249): the closed eye and the open eye looking ahead, which the cartridge stores
-    /// twice each, are one frame each, and 5 holds his body once (#2574): the cartridge stores it once for each hit area.
-    /// </summary>
-    internal const int Version = 5;
     /// <summary>Phantoon's tentacle frames have at most two BG2 components.</summary>
     internal const int MaximumComponents = 2;
 
