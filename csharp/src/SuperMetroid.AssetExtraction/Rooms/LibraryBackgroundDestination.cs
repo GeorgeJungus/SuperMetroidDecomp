@@ -6,7 +6,6 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// </summary>
 public enum LibraryBackgroundDestination
 {
-
     /// <summary>The first of the background layer's two tilemap pages; a two-page transfer fills both.</summary>
     BackgroundFirstPage = 1,
 

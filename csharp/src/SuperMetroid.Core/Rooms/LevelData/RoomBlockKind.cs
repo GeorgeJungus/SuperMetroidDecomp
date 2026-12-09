@@ -32,11 +32,6 @@ public abstract partial record RoomBlockKind
         {
         }
 
-        /// <summary>What <paramref name="reader"/> makes of a whole block of this kind: the reader's member for this case.</summary>
-        /// <typeparam name="TAnswer">What the reader makes of a block.</typeparam>
-        /// <param name="reader">The reader, which answers every kind a whole block can be.</param>
-        public abstract TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader);
-
         /// <inheritdoc/>
         internal sealed override Whole AsWholeBlock => this;
     }
@@ -84,9 +79,6 @@ public abstract partial record RoomBlockKind
 
         /// <summary>The one empty-air case.</summary>
         public static Air Instance { get; } = new();
-
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).Air();
     }
 
     /// <summary>A slope, whose geometry the block's behaviour selects.</summary>
@@ -99,9 +91,6 @@ public abstract partial record RoomBlockKind
 
         /// <summary>The one slope case.</summary>
         public static Slope Instance { get; } = new();
-
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).Slope();
     }
 
     /// <summary>A horizontal extension, colliding as the block its behaviour's displacement names.</summary>
@@ -144,9 +133,6 @@ public abstract partial record RoomBlockKind
 
         /// <summary>The one unrevealed-air case.</summary>
         public static UnrevealedAir Instance { get; } = new();
-
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).UnrevealedAir();
     }
 
     /// <summary>An ordinary solid block.</summary>
@@ -159,9 +145,6 @@ public abstract partial record RoomBlockKind
 
         /// <summary>The one solid-block case.</summary>
         public static SolidBlock Instance { get; } = new();
-
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).SolidBlock();
     }
 
     /// <summary>A door block.</summary>
@@ -174,80 +157,59 @@ public abstract partial record RoomBlockKind
 
         /// <summary>The one door-block case.</summary>
         public static DoorBlock Instance { get; } = new();
-
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).DoorBlock();
     }
 
     /// <summary>Spike air, with its spike reaction.</summary>
     /// <param name="Reaction">The spike reaction the block's behaviour gives it.</param>
     public sealed partial record SpikeAir(SpikeReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).SpikeAir(Reaction);
     }
 
     /// <summary>A solid spike block, with its spike reaction.</summary>
     /// <param name="Reaction">The spike reaction the block's behaviour gives it.</param>
     public sealed partial record SpikeBlock(SpikeReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).SpikeBlock(Reaction);
     }
 
     /// <summary>Special air, with its special-air reaction.</summary>
     /// <param name="Reaction">The special-air reaction the block's behaviour gives it.</param>
     public sealed partial record SpecialAir(SpecialAirReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).SpecialAir(Reaction);
     }
 
     /// <summary>A solid special block, with its special-block reaction.</summary>
     /// <param name="Reaction">The special-block reaction the block's behaviour gives it.</param>
     public sealed partial record SpecialBlock(SpecialBlockReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).SpecialBlock(Reaction);
     }
 
     /// <summary>Shootable air, with its shootable reaction.</summary>
     /// <param name="Reaction">The shootable reaction the block's behaviour gives it.</param>
     public sealed partial record ShootableAir(ShootableReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).ShootableAir(Reaction);
     }
 
     /// <summary>A solid shootable block, with its shootable reaction.</summary>
     /// <param name="Reaction">The shootable reaction the block's behaviour gives it.</param>
     public sealed partial record ShootableBlock(ShootableReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).ShootableBlock(Reaction);
     }
 
     /// <summary>Bombable air, with its bombable reaction.</summary>
     /// <param name="Reaction">The bombable reaction the block's behaviour gives it.</param>
     public sealed partial record BombableAir(BombableReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).BombableAir(Reaction);
     }
 
     /// <summary>A solid bombable block, with its bombable reaction.</summary>
     /// <param name="Reaction">The bombable reaction the block's behaviour gives it.</param>
     public sealed partial record BombableBlock(BombableReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).BombableBlock(Reaction);
     }
 
     /// <summary>A grapple block, with its grapple reaction.</summary>
     /// <param name="Reaction">The grapple reaction the block's behaviour gives it.</param>
     public sealed partial record GrappleBlock(GrappleReaction Reaction) : Whole
     {
-        /// <inheritdoc/>
-        public override TAnswer Read<TAnswer>(IWholeBlockReader<TAnswer> reader) => Ensure.NotNull(reader).GrappleBlock(Reaction);
     }
 }

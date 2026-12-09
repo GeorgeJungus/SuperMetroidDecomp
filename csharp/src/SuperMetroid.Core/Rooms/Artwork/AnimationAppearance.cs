@@ -17,8 +17,4 @@ public sealed partial record AnimationAppearance(ArtworkAnimation Animation) : A
 
     /// <summary>How a picture's name spells <paramref name="frame"/> showing.</summary>
     public static string ValueOf(ArtworkFrame frame) => frame.Name;
-
-    /// <inheritdoc />
-    internal override string ValueIn(RoomAppearanceView appearance) =>
-        appearance.Frames.TryShown(Animation, out ArtworkFrame frame) ? ValueOf(frame) : RoomAppearanceValues.Loaded;
 }

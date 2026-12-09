@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyDefinitionIds
 {
-
     /// <summary>
     /// The bank-$A0 header pointer of <paramref name="id"/>: its own, or the header it shares with the other actors the
     /// cartridge places by it (<see cref="EnemyHeaderWords.SharedHeaders"/>).

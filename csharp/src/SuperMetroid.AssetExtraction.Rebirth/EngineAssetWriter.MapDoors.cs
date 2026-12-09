@@ -35,7 +35,7 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>
     /// The maps' doors (#3032, #4522): every door with a cap, a half of it in each of the two cells its wall divides
-    /// (<see cref="VariaMap.DoorHalf"/>), shown once its cell has been explored. A door is blue: where the level holds a
+    /// (<c>VariaMap.DoorHalf</c>), shown once its cell has been explored. A door is blue: where the level holds a
     /// blue cap, and where a door into the room shuts a blue cap behind Samus. A door locked for good until opened, a
     /// red, green or yellow one, a grey one that stays open once opened, or one behind an eye (grey), is drawn in its
     /// lock's colour over its blue until it is opened; a grey door shut again on each visit is drawn as the blue door

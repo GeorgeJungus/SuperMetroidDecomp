@@ -93,41 +93,4 @@ internal static partial class SamusAimedPoseChoiceDefinitions
         [Shot.Left] = SamusPoseId.MoonwalkTurnToSpinJumpRightPose,
         [Shot.UpLeft] = SamusPoseId.MoonwalkTurnToSpinJumpAimUpRightPose,
     };
-
-    /// <summary>
-    /// The pose Samus stops in when she runs into a wall, by the direction she aims: aiming straight up she stands aiming
-    /// up, and a straight-down aim stops as a level one.
-    /// </summary>
-    internal static IdentityTable<Shot, SamusPoseId> WallStops { get; } = new(new Dictionary<Shot, SamusPoseId>
-    {
-        [Shot.UpFacingRight] = SamusPoseId.StandingAimUpRightPose,
-        [Shot.UpRight] = SamusPoseId.RanIntoWallAimUpRightPose,
-        [Shot.Right] = SamusPoseId.RanIntoWallRightPose,
-        [Shot.DownFacingRight] = SamusPoseId.RanIntoWallRightPose,
-        [Shot.DownRight] = SamusPoseId.RanIntoWallAimDownRightPose,
-        [Shot.DownFacingLeft] = SamusPoseId.RanIntoWallLeftPose,
-        [Shot.Left] = SamusPoseId.RanIntoWallLeftPose,
-        [Shot.DownLeft] = SamusPoseId.RanIntoWallAimDownLeftPose,
-        [Shot.UpLeft] = SamusPoseId.RanIntoWallAimUpLeftPose,
-        [Shot.UpFacingLeft] = SamusPoseId.StandingAimUpLeftPose,
-    });
-
-    /// <summary>
-    /// The landing a jump or fall that can shoot takes, by the direction it aims, over all ten as the game's landing
-    /// table gives them: a straight-down aim lands in the normal landing facing its way, Shoot held or not. Compact
-    /// straight-down poses land through the compact landing, which needs the room's blocks, and takes the same poses.
-    /// </summary>
-    internal static IdentityTable<Shot, SamusLandingChoice> Landings { get; } = new(new Dictionary<Shot, SamusLandingChoice>
-    {
-        [Shot.UpFacingRight] = new(SamusPoseId.LandingAimUpRightPose, SamusPoseId.LandingAimUpRightPose),
-        [Shot.UpRight] = new(SamusPoseId.LandingAimDiagonalUpRightPose, SamusPoseId.LandingAimDiagonalUpRightPose),
-        [Shot.Right] = new(SamusPoseId.NormalLandingRightPose, SamusPoseId.FiringLandingRightPose),
-        [Shot.DownRight] = new(SamusPoseId.LandingAimDiagonalDownRightPose, SamusPoseId.LandingAimDiagonalDownRightPose),
-        [Shot.DownFacingRight] = new(SamusPoseId.NormalLandingRightPose, SamusPoseId.NormalLandingRightPose),
-        [Shot.DownFacingLeft] = new(SamusPoseId.NormalLandingLeftPose, SamusPoseId.NormalLandingLeftPose),
-        [Shot.DownLeft] = new(SamusPoseId.LandingAimDiagonalDownLeftPose, SamusPoseId.LandingAimDiagonalDownLeftPose),
-        [Shot.Left] = new(SamusPoseId.NormalLandingLeftPose, SamusPoseId.FiringLandingLeftPose),
-        [Shot.UpLeft] = new(SamusPoseId.LandingAimDiagonalUpLeftPose, SamusPoseId.LandingAimDiagonalUpLeftPose),
-        [Shot.UpFacingLeft] = new(SamusPoseId.LandingAimUpLeftPose, SamusPoseId.LandingAimUpLeftPose),
-    });
 }

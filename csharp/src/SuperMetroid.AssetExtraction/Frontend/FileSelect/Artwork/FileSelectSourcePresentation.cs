@@ -253,7 +253,7 @@ public sealed partial class FileSelectSourcePresentation
             new(digits, letters), new(borderSprites, cursorSprites, helmetSprites));
     }
 
-    /// <summary>Compiles a layout document as <see cref="ReadLayout"/> does after parsing.</summary>
+    /// <summary>Compiles a layout document.</summary>
     internal static FileSelectPresentation CompileLayout(FileSelectLayoutDocument document) =>
         new(Placements(ValidatedLayout(Ensure.NotNull(document))));
 

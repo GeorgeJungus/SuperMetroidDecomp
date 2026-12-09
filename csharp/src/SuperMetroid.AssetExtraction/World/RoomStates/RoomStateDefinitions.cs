@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.World.RoomStates;
 /// </summary>
 public static partial class RoomStateDefinitions
 {
-
     /// <summary>Every retail room state, in authored order.</summary>
     public static IReadOnlyList<RoomStateSettings> All { get; } =
     [

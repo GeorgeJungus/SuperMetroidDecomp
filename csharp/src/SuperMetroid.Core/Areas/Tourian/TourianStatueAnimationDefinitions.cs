@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Areas.Tourian;
 
 /// <summary>
 /// The four Tourian entrance statues' background animations: the values their shared typed animation
-/// (<see cref="TourianStatueBlockAnimations"/>) acts on.
+/// (<c>TourianStatueBlockAnimations</c>) acts on.
 /// </summary>
 public static partial class TourianStatueAnimationDefinitions
 {

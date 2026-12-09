@@ -33,15 +33,6 @@ public readonly partial record struct TrigonometryAngle : IComparable<Trigonomet
     /// <summary>One half turn: left.</summary>
     public static TrigonometryAngle HalfTurn { get; } = new(0x80);
 
-    /// <summary>
-    /// The steps this angle lies past the start of its half of the turn, 0 through 127: the angle folded onto the first
-    /// half of the turn, as the game's sine folds it before restoring the sign from <see cref="IsInSecondHalf"/>.
-    /// </summary>
-    public int StepsIntoHalfTurn => RawValue % HalfTurn.RawValue;
-
-    /// <summary>Whether this angle lies in the second half of the turn, where the sine wave is negative.</summary>
-    public bool IsInSecondHalf => RawValue >= HalfTurn.RawValue;
-
     /// <summary>Turns the angle by <paramref name="delta"/> signed steps, continuing around the turn.</summary>
     public TrigonometryAngle TurnedBySteps(int delta) => Wrapped(RawValue + delta);
 
@@ -96,42 +87,6 @@ public readonly partial record struct TrigonometryAngle : IComparable<Trigonomet
     /// position within the half turn: an angle in the other half turns back by a half turn.
     /// </summary>
     public TrigonometryAngle InFirstHalfTurn() => new(RawValue % HalfTurn.RawValue);
-
-    /// <summary>
-    /// This angle carried into the half turn from <see cref="HalfTurn"/> up to a full turn, keeping its position within
-    /// the half turn: an angle in the other half turns on by a half turn.
-    /// </summary>
-    internal TrigonometryAngle InSecondHalfTurn() => new(RawValue % HalfTurn.RawValue + HalfTurn.RawValue);
-
-    /// <summary>
-    /// The steps from straight up round to this angle, turning clockwise as the screen shows it (#2555): the order the
-    /// compass directions an aim picks are counted in, up first.
-    /// </summary>
-    private int StepsClockwiseFromUp => (QuarterTurn.RawValue - RawValue + StepsPerTurn) % StepsPerTurn;
-
-    /// <summary>The eight compass directions in clockwise order from up, each an eighth of the turn on from the last.</summary>
-    internal static readonly CompassDirection[] DirectionsClockwise =
-    [
-        CompassDirection.Up, CompassDirection.UpRight, CompassDirection.Right, CompassDirection.DownRight,
-        CompassDirection.Down, CompassDirection.DownLeft, CompassDirection.Left, CompassDirection.UpLeft,
-    ];
-
-    /// <summary>The four straight directions in clockwise order from up, each a quarter of the turn on from the last.</summary>
-    private static readonly StraightDirection[] StraightDirectionsClockwise =
-        [StraightDirection.Up, StraightDirection.Right, StraightDirection.Down, StraightDirection.Left];
-
-    /// <summary>
-    /// The compass direction opening the eighth of the turn that holds the angle: each direction's eighth runs from it
-    /// clockwise up to the next, so an angle takes the direction it has last turned past, clockwise.
-    /// </summary>
-    public CompassDirection DirectionOfEighth() => DirectionsClockwise[StepsClockwiseFromUp / (StepsPerTurn / 8)];
-
-    /// <summary>
-    /// The compass direction nearest the angle: the one whose eighth of the turn, centred on it, holds the angle. An angle
-    /// exactly halfway between two takes the later one clockwise.
-    /// </summary>
-    public CompassDirection NearestDirection() =>
-        DirectionsClockwise[(StepsClockwiseFromUp + StepsPerTurn / 16) % StepsPerTurn / (StepsPerTurn / 8)];
 
     /// <summary>This angle as the whole steps of an 8.8 <see cref="RotationAngle"/>.</summary>
     public RotationAngle ToAngle() => RotationAngle.FromSteps(RawValue);

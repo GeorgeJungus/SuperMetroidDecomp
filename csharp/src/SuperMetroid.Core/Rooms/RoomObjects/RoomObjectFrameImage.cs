@@ -9,7 +9,6 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </summary>
 public sealed partial class RoomObjectFrameImage
 {
-
     /// <summary>Holds a frame's picture, which the import has checked covers exactly the frame's cells.</summary>
     /// <param name="cells">What the frame shows at each cell, owned by the picture.</param>
     internal RoomObjectFrameImage(IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> cells) =>

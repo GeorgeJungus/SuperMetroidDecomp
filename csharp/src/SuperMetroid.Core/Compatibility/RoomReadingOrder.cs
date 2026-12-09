@@ -27,21 +27,6 @@ namespace SuperMetroid.Core.Compatibility;
 public static partial class RoomReadingOrder
 {
     /// <summary>
-    /// The block <paramref name="step"/> from <paramref name="block"/> in the room's reading order: the step's columns
-    /// are counted along the rows and its rows down them, so a column step past a row's end continues on the following
-    /// row. The block reached lies in the room's columns; a row past the room's height is a block beyond its grid.
-    /// </summary>
-    /// <param name="block">The block stepped from; a column past the room's width runs into the following rows.</param>
-    /// <param name="step">The columns and rows stepped.</param>
-    /// <param name="roomWidth">The room's width in blocks, one or more.</param>
-    /// <returns>The block reached, or null when the step leads before the room's first block.</returns>
-    public static Position16<RoomBlocks>? Step(Position16<RoomBlocks> block, Offset16<RoomBlocks> step, int roomWidth)
-    {
-        int reached = PlaceStepped(block, step, roomWidth);
-        return reached < 0 ? null : BlockAt(reached, roomWidth);
-    }
-
-    /// <summary>
     /// How many blocks precede the block <paramref name="step"/> from <paramref name="block"/> in the room's reading order;
     /// below zero when the step leads before the room's first block.
     /// </summary>

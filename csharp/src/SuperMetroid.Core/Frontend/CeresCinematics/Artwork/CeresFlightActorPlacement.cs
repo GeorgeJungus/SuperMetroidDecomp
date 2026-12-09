@@ -3,10 +3,6 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 /// <summary>One editable initial screen placement for a fixed rear-view Ceres actor; coordinates are signed screen pixels, not motion parameters.</summary>
 public sealed partial record CeresFlightActorPlacement
 {
-    /// <summary>The validated spawn position as one screen-pixel value.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public Offset16<ScreenPixels> Place => Offset16<ScreenPixels>.Of(X, Y);
-
     /// <summary>The actor the placement places, by what it shows (#1768): its installed key, not an editable animation or behavior selector.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(CeresRearViewActorRoleJsonConverter))]
     public required CeresRearViewActorRole Role { get; init; }

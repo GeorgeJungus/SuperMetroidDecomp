@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// values the cue carries; it lays the animations' programs out one after another in the cartridge; and it reads a frame
 /// as a byte of that layout, so a frame on a value a cue carries reads the value as a step and a frame past an animation's
 /// end reads a later animation. The import decodes that reading once into the named outcomes the game holds, each keyed
-/// by the animation's own name (<see cref="DocumentCueValueSteps"/>, <see cref="ReadsPast"/>, <see cref="PlaceLandings"/>),
+/// by the animation's own name,
 /// and the analysis of the frames Samus's body can show follows it here.
 /// </summary>
 internal sealed partial class SamusAnimationLayout

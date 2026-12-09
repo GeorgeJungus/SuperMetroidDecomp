@@ -4,7 +4,7 @@ using SuperMetroid.Core.World;
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The loaded room's bindings that <see cref="RoomEnemySystem"/> shares with the owners it composes: the room's
+/// The loaded room's bindings that <c>RoomEnemySystem</c> shares with the owners it composes: the room's
 /// area, its enemy definition source and the game-state services its AI calls (including the enemy random source).
 /// </summary>
 internal sealed partial class EnemyRoomBinding

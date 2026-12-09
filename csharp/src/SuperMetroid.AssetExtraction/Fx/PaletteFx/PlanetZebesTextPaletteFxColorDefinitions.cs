@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class PlanetZebesTextPaletteFxColorDefinitions
 {
-
     /// <summary>Three text colors per record.</summary>
     internal const int ColorsPerFrame = 3;
 

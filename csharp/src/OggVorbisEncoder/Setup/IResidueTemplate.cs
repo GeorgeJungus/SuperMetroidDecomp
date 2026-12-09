@@ -7,7 +7,5 @@ public interface IResidueTemplate
     int Grouping { get; }
     ResidueEntry Residue { get; }
     IStaticCodeBook BookAux { get; }
-    IStaticCodeBook BookAuxManaged { get; }
     IStaticBookBlock BooksBase { get; }
-    IStaticBookBlock BooksBaseManaged { get; }
 }

@@ -43,17 +43,4 @@ public abstract partial record BeamChargeLevel
         /// <inheritdoc/>
         public override bool HasCharged(int updates) => Updates >= updates;
     }
-
-    /// <summary>The Hyper Beam's flare, which reads as past every charge threshold.</summary>
-    internal sealed partial record HyperBeamFlareLevel : BeamChargeLevel
-    {
-        /// <inheritdoc/>
-        public override int UpdatesHeld => 0;
-
-        /// <inheritdoc/>
-        public override bool IsCharging => true;
-
-        /// <inheritdoc/>
-        public override bool HasCharged(int updates) => true;
-    }
 }

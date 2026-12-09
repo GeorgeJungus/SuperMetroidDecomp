@@ -47,14 +47,6 @@ public static partial class ZebesEscapeDefinitions
     /// </summary>
     internal static readonly UpdateCadence IndoorExplosion = new(4, 0);
 
-    /// <summary>The strong horizontal shake of both layers, enemies included, Mainstreet's escape room shakes with.</summary>
-    public static readonly EarthquakeShake MainstreetQuake =
-        new(EarthquakeStrength.Strong, EarthquakeDirection.Horizontal, EarthquakeReach.RoomBlocksSceneryAndEnemies);
-
-    /// <summary>The strong horizontal foreground shake the Landing Site shakes with during the escape.</summary>
-    public static readonly EarthquakeShake LandingQuake =
-        new(EarthquakeStrength.Strong, EarthquakeDirection.Horizontal, EarthquakeReach.RoomBlocks);
-
     /// <summary>A lightly shaking escape room's shaking, which turns medium diagonal one update in 128.</summary>
     public static readonly EscapeDiagonalShaking LightShakingTurnsMediumDiagonal =
         new(LightHorizontal, MediumDiagonal, LightShakeTurnsDiagonal);

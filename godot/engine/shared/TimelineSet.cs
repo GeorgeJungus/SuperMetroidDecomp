@@ -28,9 +28,6 @@ public sealed class TimelineSet
     /// <summary>A set with no timelines, for a thing that is shown by one picture or not at all.</summary>
     public static TimelineSet None { get; } = new("", new Dictionary<string, FrameTimeline>(StringComparer.Ordinal));
 
-    /// <summary>The names of the timelines, in the order the file gives them.</summary>
-    public IReadOnlyCollection<string> Names => _timelines.Keys;
-
     /// <summary>Reads the timelines in a data file's group.</summary>
     public static TimelineSet Read(DataNode group)
     {

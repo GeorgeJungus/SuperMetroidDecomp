@@ -11,7 +11,6 @@ namespace SuperMetroid.Core.Enemies.Skultera;
 /// </summary>
 internal static partial class SkulteraAnimations
 {
-
     /// <summary>Every segment's beats.</summary>
     internal static AnimationSegments<SkulteraSegment, EnemyFrameId, SkulteraCue> Segments { get; } = new(
         new Dictionary<SkulteraSegment, AnimationBeat<EnemyFrameId, SkulteraCue>[]>

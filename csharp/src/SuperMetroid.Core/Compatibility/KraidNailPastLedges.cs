@@ -17,7 +17,6 @@ namespace SuperMetroid.Core.Compatibility;
 /// </remarks>
 public sealed partial class KraidNailPastLedges
 {
-
     /// <summary>
     /// How far above Kraid's body a nail can fly: terrain reflects a nail inside Kraid's room, two screens tall, and his
     /// body stays in the same room, so a nail lies fewer than this many pixels above it.

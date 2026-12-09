@@ -10,15 +10,9 @@ namespace SuperMetroid.Core.Samus;
 /// </summary>
 public readonly partial record struct SamusBombJump
 {
-    /// <summary>Stores a jump not yet armed; a jump is made with <c>FromBlast</c> and <c>Arm</c>.</summary>
-    private SamusBombJump(SamusBombJumpDirection direction) => Direction = direction;
-
     /// <summary>Which way the jump launches Samus.</summary>
     public SamusBombJumpDirection Direction { get; }
 
     /// <summary>Whether Samus's pose handling has armed the jump.</summary>
     public bool IsArmed { get; private init; }
-
-    /// <summary>Whether the jump waits for Samus's pose handling to arm or reject it.</summary>
-    public bool AwaitsPoseHandling => !IsArmed;
 }

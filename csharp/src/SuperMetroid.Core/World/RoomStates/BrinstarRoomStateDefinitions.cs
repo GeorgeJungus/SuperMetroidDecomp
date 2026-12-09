@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>The initialization settings of each Brinstar room state, named for their rooms.</summary>
 public static partial class BrinstarRoomStateDefinitions
 {
-
     /// <summary>The Green Brinstar Main Shaft room's state.</summary>
     public static RoomStateSettings GreenBrinstarMainShaft { get; } =
         new("GreenBrinstarMainShaft", RoomLevelDefinitions.GreenBrinstarMainShaft, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMainShaft, RoomEnemyPopulationDefinitions.GreenBrinstarMainShaft, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarMainShaft, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVerticalGlowPatches, RoomSetupBehavior.None);

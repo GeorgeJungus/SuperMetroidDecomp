@@ -10,9 +10,4 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </summary>
 internal abstract partial record RoomObjectDraw
 {
-    /// <summary>Draws the frame with its block origin at <paramref name="origin"/>, through the family it belongs to.</summary>
-    /// <param name="level">The room's level data.</param>
-    /// <param name="origin">The block the frame's shape starts at.</param>
-    /// <param name="drawing">The room's installed room-object pictures.</param>
-    internal abstract void Draw(RoomLevelData level, Position16<RoomBlocks> origin, IRoomObjectDrawing drawing);
 }

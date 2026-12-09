@@ -22,7 +22,7 @@ public static partial class MapLandmarkFile
         yield return MapLandmarkDefinitions.Gunship;
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MapLandmarkPositions Compile(MapLandmarkDocument document)
     {
         Ensure.NotNull(document);

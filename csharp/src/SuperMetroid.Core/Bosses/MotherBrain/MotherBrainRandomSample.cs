@@ -7,12 +7,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </summary>
 public readonly partial record struct MotherBrainRandomSample
 {
-    /// <summary>The number of distinct values the generator produces.</summary>
-    private const int ValueCount = 65536;
-
-    /// <summary>Retains one generator value from zero through 65535.</summary>
-    private MotherBrainRandomSample(int value) => Value = value;
-
     /// <summary>The sampled generator value, from zero through 65535.</summary>
     private int Value { get; }
 

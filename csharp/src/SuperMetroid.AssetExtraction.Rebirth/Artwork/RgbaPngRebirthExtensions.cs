@@ -9,7 +9,7 @@ public static partial class RgbaPngRebirthExtensions
     extension(RgbaPng)
     {
         /// <summary>
-        /// Encodes a greyscale map as a PNG file's bytes, one byte a pixel, as <see cref="Encode"/> encodes a picture: each
+        /// Encodes a greyscale map as a PNG file's bytes, one byte a pixel, as <see cref="RgbaPng.Encode"/> encodes a picture: each
         /// row by its best filter, compressed at the smallest size.
         /// </summary>
         /// <exception cref="ArgumentException">A dimension is zero or the value count does not match.</exception>

@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class NintendoLogoFadePaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes two live BGR555 colors.</summary>
     internal const int ColorsPerFrame = 2;
 

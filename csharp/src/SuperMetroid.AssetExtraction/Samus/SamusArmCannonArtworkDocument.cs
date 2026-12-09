@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>
 /// The extracted arm-cannon document, import data as <c>samus-arm-cannon-artwork.json</c> (#1638): placement,
 /// cover-appearance, and tile-selection tables; pixels are supplied separately by <c>samus-arm-cannon-tiles.png</c>, and
-/// opening/closing mechanics remain runtime-owned. The installation holds only its layout (<see cref="SamusArmCannonLayoutDocument"/>).
+/// opening/closing mechanics remain runtime-owned.
 /// </summary>
 public sealed partial record SamusArmCannonArtworkDocument
 {

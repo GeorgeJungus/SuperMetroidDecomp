@@ -14,7 +14,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 /// </summary>
 public static partial class GameOptionsPageCells
 {
-
     /// <summary>One of a language label's two rows.</summary>
     public enum GameOptionsLabelRow
     {

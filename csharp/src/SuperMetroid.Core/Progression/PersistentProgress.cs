@@ -12,28 +12,6 @@ public sealed partial class PersistentProgress
     /// <summary>Each area's defeated bosses.</summary>
     private readonly Dictionary<AreaId, DefeatedBosses> _defeatedBosses = AreaIds.All.ToDictionary(area => area, _ => DefeatedBosses.None);
 
-    /// <summary>Whether each area's map has been acquired.</summary>
-    private readonly Dictionary<AreaId, bool> _acquiredMaps = AreaIds.All.ToDictionary(area => area, _ => false);
-
-    /// <summary>Every story event; a save lists them in its own written-out order (<see cref="StoryEventKeys.SavedOrder"/>).</summary>
-    private static readonly StoryEvent[] StoryEvents = [.. Ensure.EveryMemberOnce(StoryEventKeys.SavedOrder)];
-
-    /// <summary>The story events that have happened.</summary>
-    public ProgressSet<StoryEvent> Events { get; } = new(StoryEvents);
-
-    /// <summary>Whether <paramref name="storyEvent"/> has happened.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="storyEvent"/> is not a defined story event.</exception>
-    public bool HasEvent(StoryEvent storyEvent) => Events.Contains(storyEvent);
-
-    /// <summary>Records that <paramref name="storyEvent"/> has happened.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="storyEvent"/> is not a defined story event.</exception>
-    public void SetEvent(StoryEvent storyEvent) => Events.Add(storyEvent);
-
     /// <summary>The bosses defeated in <paramref name="area"/>.</summary>
     public DefeatedBosses BossesDefeatedIn(AreaId area) => _defeatedBosses[area];
-
-    /// <summary>Records whether <paramref name="area"/>'s map has been acquired.</summary>
-    /// <param name="area">The area.</param>
-    /// <param name="acquired">Whether its map has been acquired.</param>
-    public void SetAreaMap(AreaId area, bool acquired) => _acquiredMaps[area] = acquired;
 }

@@ -7,7 +7,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemySpritemaps
 {
-
     /// <summary>Resolves an editable presentation binding, or <see cref="EnemySpritemapParts.Empty"/> when no bound frame is installed.</summary>
     internal static bool TryGetDisplay(EnemySpritemapCatalog catalog, EnemyFrameId frame, out EnemySpritemapParts parts)
     {

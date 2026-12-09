@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class TourianGlowPaletteFxColorDefinitions
 {
-
     /// <summary>Eight live BGR555 colors are written by each record.</summary>
     internal const int ColorsPerFrame = 8;
 

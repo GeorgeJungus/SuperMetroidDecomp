@@ -14,10 +14,6 @@ public readonly partial record struct DisplayBrightness
     /// <summary>The steps of the fade from black to full light.</summary>
     private const int StepsToFull = 15;
 
-    /// <summary>Holds the brightness <paramref name="stepsAboveBlack"/> steps above black.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The step lies below black or above full.</exception>
-    private DisplayBrightness(int stepsAboveBlack) => StepsAboveBlack = Ensure.BetweenInclusive(0, StepsToFull, stepsAboveBlack);
-
     /// <summary>How many whole steps the fade takes from black to full light.</summary>
     public static int StepsFromBlackToFull => StepsToFull;
 

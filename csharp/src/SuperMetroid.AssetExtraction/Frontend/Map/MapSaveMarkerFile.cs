@@ -14,7 +14,7 @@ public static partial class MapSaveMarkerFile
     /// <returns>Lazy marker keys, each a marked station's name, area by area.</returns>
     internal static IEnumerable<string> Ids() => AreaIds.Zebes.SelectMany(MapSaveMarkers.Stations).Select(MapSaveMarkers.Id);
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MapSaveMarkerPositions Compile(MapSaveMarkerDocument document)
     {
         Ensure.NotNull(document);

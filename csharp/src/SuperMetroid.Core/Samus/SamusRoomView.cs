@@ -17,43 +17,10 @@ internal sealed partial class SamusRoomView(SamusState samus) : IRoomSamus
     public int MaxHealth { get => samus.MaxHealth; set => samus.MaxHealth = value; }
 
     /// <inheritdoc/>
-    public int MaxReserveEnergy { get => samus.MaxReserveEnergy; set => samus.MaxReserveEnergy = value; }
-
-    /// <inheritdoc/>
-    public ReserveTankMode ReserveTankMode { get => samus.ReserveTankMode; set => samus.ReserveTankMode = value; }
-
-    /// <inheritdoc/>
     public int Missiles { get => samus.Missiles; set => samus.Missiles = value; }
 
     /// <inheritdoc/>
     public int MaxMissiles { get => samus.MaxMissiles; set => samus.MaxMissiles = value; }
-
-    /// <inheritdoc/>
-    public int SuperMissiles { get => samus.SuperMissiles; set => samus.SuperMissiles = value; }
-
-    /// <inheritdoc/>
-    public int MaxSuperMissiles { get => samus.MaxSuperMissiles; set => samus.MaxSuperMissiles = value; }
-
-    /// <inheritdoc/>
-    public int PowerBombs { get => samus.PowerBombs; set => samus.PowerBombs = value; }
-
-    /// <inheritdoc/>
-    public int MaxPowerBombs { get => samus.MaxPowerBombs; set => samus.MaxPowerBombs = value; }
-
-    /// <inheritdoc/>
-    public SamusBeamFlags EquippedBeams { get => samus.EquippedBeams; set => samus.EquippedBeams = value; }
-
-    /// <inheritdoc/>
-    public SamusBeamFlags CollectedBeams { get => samus.CollectedBeams; set => samus.CollectedBeams = value; }
-
-    /// <inheritdoc/>
-    public SamusEquipmentFlags EquippedItems { get => samus.EquippedItems; set => samus.EquippedItems = value; }
-
-    /// <inheritdoc/>
-    public SamusEquipmentFlags CollectedItems { get => samus.CollectedItems; set => samus.CollectedItems = value; }
-
-    /// <inheritdoc/>
-    public void ClearBeamCharge() => samus.BeamCharge.ClearCount();
 
     /// <inheritdoc/>
     public IRoomSamusControl Control => samus.Control;

@@ -22,8 +22,6 @@ internal sealed partial class ChozoStatueObjects : IChozoStatueHand
     /// (#2554). A room without a spawned hand has no hand block to touch.
     /// </summary>
     private readonly Dictionary<ChozoStatueSite, ChozoStatueHandTrigger> _hands = [];
-    /// <summary>The room's liquid, which the Lower Norfair statue lowers.</summary>
-    private readonly IRoomLiquid _roomFx;
 
     /// <summary>
     /// Samus touching the hand: she is still stopped by the solid block, and an admitted touch turns the hand block to
@@ -109,9 +107,6 @@ internal sealed partial class ChozoStatueObjects : IChozoStatueHand
         level.SetCollisionAndBehavior(block, type, behavior);
     }
 
-    /// <summary>Whether the Lower Norfair acid has been lowered, which the Lower Norfair hand checks as it starts.</summary>
-    internal bool HasLoweredLowerNorfairAcid => _system.HasEvent(StoryEvent.LowerNorfairChozoLoweredAcid);
-
     /// <summary>Turns the Wrecked Ship Chozo spikes into slopes.</summary>
     internal static void TransformSpikesToSlopes(RoomLevelData level)
     {
@@ -133,7 +128,4 @@ internal sealed partial class ChozoStatueObjects : IChozoStatueHand
     /// <summary>The second slope block, to the right of the first.</summary>
     private static Position16<RoomBlocks> SecondSlopeBlock =>
         ChozoStatueRoomDefinitions.FirstSlopeBlock + Offset16<RoomBlocks>.OneRight;
-
-    /// <summary>Moves the Lower Norfair acid to its lowered height.</summary>
-    internal void SetLoweredAcidHeight() => _roomFx.SetLiquidLevel(ChozoStatueRoomDefinitions.LoweredAcidY);
 }

@@ -16,6 +16,4 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// </remarks>
 public sealed partial record SelectedRoom(RoomDefinition Definition, RoomStateSettings State)
 {
-    /// <summary>The room's validated world area.</summary>
-    public AreaId Area => Definition.Area;
 }

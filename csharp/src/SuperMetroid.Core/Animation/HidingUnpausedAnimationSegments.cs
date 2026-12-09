@@ -37,11 +37,6 @@ internal sealed partial class HidingUnpausedAnimationSegments<TSegment, TFrame, 
     }
 
     /// <inheritdoc/>
-    IUnpausedHidingAnimationShown<TSegment, TFrame> IUnpausedAnimationPlay<TSegment, TFrame, TEvent>.PlayToNextFrame(
-        ref Animation<TSegment> animation, ref AnimationPlace place, Func<TEvent, AnimationPlayback<TSegment>, AnimationContinuation<TSegment>?> react) =>
-        PlayToNextFrame(ref animation, ref place, react);
-
-    /// <inheritdoc/>
     private protected override IUnpausedHidingAnimationShown<TSegment, TFrame>? Pass(IUnpausedHidingAnimationBeat<TFrame, TEvent> beat, ref Play play) =>
         Ensure.NotNull(beat).Match(BeatPlays, ref play);
 

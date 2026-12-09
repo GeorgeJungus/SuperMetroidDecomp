@@ -11,7 +11,6 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// </summary>
 internal static partial class PlaneBits
 {
-
     /// <summary>Whether <paramref name="run"/> holds any value other than the empty one.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool AnyHeld<T>(ReadOnlySpan<T> run) where T : unmanaged =>

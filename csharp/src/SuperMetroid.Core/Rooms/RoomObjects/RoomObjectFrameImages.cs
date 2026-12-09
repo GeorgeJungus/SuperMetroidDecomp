@@ -10,7 +10,6 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </typeparam>
 internal sealed partial class RoomObjectFrameImages<TFrame> where TFrame : notnull
 {
-
     /// <summary>Holds the pictures of the frames, which the import has checked cover every frame the object draws.</summary>
     /// <param name="images">The picture of each frame, owned by these pictures.</param>
     internal RoomObjectFrameImages(IReadOnlyDictionary<TFrame, RoomObjectFrameImage> images) =>

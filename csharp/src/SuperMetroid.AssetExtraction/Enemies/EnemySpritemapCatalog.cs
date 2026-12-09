@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public sealed partial class EnemySpritemapCatalog
 {
-
     /// <summary>The compiled frame compositions and display selections.</summary>
     internal readonly EnemySpritemapSelection selection;
 

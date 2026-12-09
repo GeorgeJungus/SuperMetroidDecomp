@@ -21,7 +21,7 @@ public sealed partial record InstalledPictureReferenceDocument
     /// </summary>
     public required string Tag { get; init; }
 
-    /// <summary>The page holding the picture, counted from zero (<see cref="Installation.PictureStoreFiles.PageFile"/>).</summary>
+    /// <summary>The page holding the picture, counted from zero.</summary>
     public required int Page { get; init; }
 
     /// <summary>The top-left pixel of the picture's rectangle on its page.</summary>
@@ -42,14 +42,14 @@ public sealed partial record InstalledPictureReferenceDocument
     public Offset16<ImagePixels> Offset { get; init; }
 
     /// <summary>
-    /// The tag of the recolour-region map the frame shows the picture with (<see cref="RecolourRegionMapFile"/>), such as
+    /// The tag of the recolour-region map the frame shows the picture with, such as
     /// <c>R0042</c>; absent where every pixel lies in region zero.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RecolourRegionMap { get; init; }
 
     /// <summary>
-    /// The tag of the blend map the frame shows the picture with (<see cref="BlendMapFile"/>), such as <c>B0007</c>; absent
+    /// The tag of the blend map the frame shows the picture with, such as <c>B0007</c>; absent
     /// where no pixel blends by a map.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -15,7 +15,6 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 /// </summary>
 internal static partial class ColourEffectAnimations
 {
-
     /// <summary>The updates the Power Suit's heat pulse shows its last heat phase's look for, cut short from the pulse's.</summary>
     private const int PowerSuitLastHeatLookUpdates = 3;
 

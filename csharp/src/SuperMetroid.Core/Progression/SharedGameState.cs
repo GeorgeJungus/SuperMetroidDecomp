@@ -14,13 +14,4 @@ public sealed partial class SharedGameState
     /// <summary>Whether any of <paramref name="bosses"/> is defeated in <paramref name="area"/>.</summary>
     public bool HasDefeatedAnyOf(AreaId area, DefeatedBosses bosses) =>
         (Progress.BossesDefeatedIn(area) & bosses) != DefeatedBosses.None;
-
-    /// <summary>Marks <paramref name="storyEvent"/> as having happened.</summary>
-    public void SetEvent(StoryEvent storyEvent) => Progress.SetEvent(storyEvent);
-
-    /// <summary>Whether <paramref name="storyEvent"/> has happened.</summary>
-    public bool HasEvent(StoryEvent storyEvent) => Progress.HasEvent(storyEvent);
-
-    /// <summary>Marks <paramref name="area"/>'s map as acquired.</summary>
-    public void SetAreaMapAcquired(AreaId area) => Progress.SetAreaMap(area, acquired: true);
 }

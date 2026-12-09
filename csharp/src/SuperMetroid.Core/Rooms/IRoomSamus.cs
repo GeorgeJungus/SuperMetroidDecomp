@@ -17,44 +17,11 @@ public interface IRoomSamus
     /// <summary>Energy capacity.</summary>
     int MaxHealth { get; set; }
 
-    /// <summary>Reserve-tank capacity.</summary>
-    int MaxReserveEnergy { get; set; }
-
-    /// <summary>Whether reserve energy refills automatically or by hand.</summary>
-    ReserveTankMode ReserveTankMode { get; set; }
-
     /// <summary>Missiles carried.</summary>
     int Missiles { get; set; }
 
     /// <summary>Missile capacity.</summary>
     int MaxMissiles { get; set; }
-
-    /// <summary>Super Missiles carried.</summary>
-    int SuperMissiles { get; set; }
-
-    /// <summary>Super Missile capacity.</summary>
-    int MaxSuperMissiles { get; set; }
-
-    /// <summary>Power Bombs carried.</summary>
-    int PowerBombs { get; set; }
-
-    /// <summary>Power Bomb capacity.</summary>
-    int MaxPowerBombs { get; set; }
-
-    /// <summary>Beams switched on.</summary>
-    SamusBeamFlags EquippedBeams { get; set; }
-
-    /// <summary>Beams collected.</summary>
-    SamusBeamFlags CollectedBeams { get; set; }
-
-    /// <summary>Items switched on.</summary>
-    SamusEquipmentFlags EquippedItems { get; set; }
-
-    /// <summary>Items collected.</summary>
-    SamusEquipmentFlags CollectedItems { get; set; }
-
-    /// <summary>Clears the beam's charge count, as a Varia or Gravity Suit's pickup does (#1577).</summary>
-    void ClearBeamCharge();
 
     /// <summary>The controls stations lock and release.</summary>
     IRoomSamusControl Control { get; }

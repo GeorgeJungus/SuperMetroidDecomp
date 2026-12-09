@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class BeaconPaletteFxColorDefinitions
 {
-
     /// <summary>Four live BGR555 colors are written by each timed record.</summary>
     internal const int ColorsPerFrame = 4;
 

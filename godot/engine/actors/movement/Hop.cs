@@ -44,9 +44,6 @@ public sealed class Hop
     /// <summary>Whether it is away from its surface.</summary>
     public bool IsInAir { get; private set; }
 
-    /// <summary>Whether it is on its way back to its surface.</summary>
-    public bool IsReturning => IsInAir && _returning;
-
     /// <summary>
     /// Starts a hop now, the way the mover faces. With a curve, <paramref name="height"/> is how far from its surface
     /// the hop carries it.

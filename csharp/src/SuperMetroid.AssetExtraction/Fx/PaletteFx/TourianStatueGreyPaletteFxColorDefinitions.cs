@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class TourianStatueGreyPaletteFxColorDefinitions
 {
-
     /// <summary>Eight colours are presentation-owned by each timed record.</summary>
     internal const int ColorsPerFrame = 8;
 

@@ -7,8 +7,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 /// <summary>Reads the escape timer's installed layout document into the layout the game draws with (#1502).</summary>
 public static partial class EscapeTimerPresentationFile
 {
-
-    /// <summary>Compiles a parsed document, as <see cref="Load"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static EscapeTimerPresentation Compile(EscapeTimerPresentationDocument document)
     {
         Ensure.NotNull(document);

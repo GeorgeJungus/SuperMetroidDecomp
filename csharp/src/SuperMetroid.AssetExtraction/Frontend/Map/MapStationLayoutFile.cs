@@ -16,7 +16,7 @@ public static partial class MapStationLayoutFile
     internal static IEnumerable<MapStationDiscoveryRule> Markers =>
         KindOrder.SelectMany(kind => AreaIds.All.SelectMany(area => MapStationDiscoveryRules.Get(area, kind)));
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MapStationPositions Compile(MapStationLayoutDocument document)
     {
         Ensure.NotNull(document);

@@ -105,8 +105,6 @@ public partial class Phantoon : Enemy
     public string SmallExplosionSound { get; set; } = "";
 
     private const int Screen = 256;
-
-    private static readonly string[] Ways = ["up", "up_right", "right", "down_right", "down", "down_left", "left", "up_left"];
     /// <summary>How many steps it takes to come back into view over its rain of flames.</summary>
     private const int RainFadeSteps = 1;
 

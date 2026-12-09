@@ -15,7 +15,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 /// </summary>
 internal static partial class EndingSpaceBackdropColours
 {
-
     /// <summary>The backdrop each record of the space's colours shows, read from <paramref name="colours"/>.</summary>
     /// <param name="colours">The import's palette-effect colours.</param>
     /// <exception cref="InvalidDataException">A record's first colour is not defined.</exception>

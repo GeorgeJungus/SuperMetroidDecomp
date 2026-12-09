@@ -88,9 +88,6 @@ public sealed class MovieCheck
         EquipmentBits.Select(each => (each.Name, (equipmentOwned & each.Bit) != 0, (equipmentOn & each.Bit) != 0))
             .Concat(BeamBits.Select(each => (each.Name, (beamsOwned & each.Bit) != 0, (beamsOn & each.Bit) != 0)));
 
-    /// <summary>The cartridge's cells for each amount and its capacity, with the game's name for it.</summary>
-    public static IReadOnlyList<(int Amount, int Capacity, string Name)> AmountsKept => AmountCells;
-
     /// <summary>The game as it stands, in a line, for a report.</summary>
     public static string Describe(GameSession session)
     {

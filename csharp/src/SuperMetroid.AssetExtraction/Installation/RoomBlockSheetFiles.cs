@@ -23,8 +23,8 @@ namespace SuperMetroid.AssetExtraction.Installation;
 public static partial class RoomBlockSheetFiles
 {
     /// <summary>
-    /// Every tileset's block sheet and background image composed, with the sheets as the installation holds them: what
-    /// the classic installation writes and the Godot game's pictures are cut from.
+    /// Every tileset's block sheet and background image composed, what the Godot game's pictures are cut
+    /// from.
     /// </summary>
     /// <param name="Composition">The sheets as composed, with what each pictures.</param>
     /// <param name="Sheets">The sheets as the installation holds them.</param>

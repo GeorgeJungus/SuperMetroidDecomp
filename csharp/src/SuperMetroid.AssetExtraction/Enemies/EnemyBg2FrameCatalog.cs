@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal sealed partial class EnemyBg2FrameCatalog
 {
-
     /// <summary>Validated ordered BG2 writes keyed by the extended frame that selects them.</summary>
     internal readonly Dictionary<EnemyFrameId, EnemyBg2TilemapWrite[]> frames;
 

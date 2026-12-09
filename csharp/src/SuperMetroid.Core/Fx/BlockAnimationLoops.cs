@@ -50,17 +50,6 @@ public static partial class BlockAnimationLoops
     public static bool HasLoop(BlockAnimation animation) => BlockAnimationLoopDefinitions.IdleLoops.ContainsKey(animation);
 
     /// <summary>
-    /// Runs one pass of a playing loop: when the frame shown has run its passes, the loop's next frame is shown for its
-    /// duration, selected in <paramref name="frames"/> at this update, as this update's frame boundary shows it.
-    /// </summary>
-    internal static void Pass(AnimationPlayer<BlockAnimation, ArtworkFrame, NoAnimationCue> loop, ArtworkFrameSelections frames)
-    {
-        Ensure.NotNull(frames);
-        if (Ensure.NotNull(loop).StepToNewFrame() is { } shown)
-            frames.Select(shown);
-    }
-
-    /// <summary>
     /// The frames the loop of <paramref name="animation"/> shows, in order, each with the passes it is shown for: what the
     /// import pictures under each frame's name.
     /// </summary>

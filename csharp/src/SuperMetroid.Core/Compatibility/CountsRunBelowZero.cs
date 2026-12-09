@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// it further below, and taking one from the smallest count gives the largest; the HUD shows a count drained below zero by the digits of the
 /// wrapping count it stands for, so a count of -1 shows 65535. The game compares counts as ordinary numbers, so a count
 /// below zero is less than every count of zero or more. The range is half the wrapping counter's either side of zero:
-/// the counts of a <see cref="WrappingCounter"/> that read as below zero (<see cref="WrappingCounter.ReadsBelowZero"/>)
+/// the counts of a <see cref="WrappingCounter"/> that read as below zero (<c>WrappingCounter.ReadsBelowZero</c>)
 /// are the counts here below zero.
 /// </summary>
 /// <remarks>

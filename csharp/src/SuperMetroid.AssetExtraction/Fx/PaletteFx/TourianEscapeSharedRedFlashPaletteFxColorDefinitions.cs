@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class TourianEscapeSharedRedFlashPaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes seven live BGR555 colors.</summary>
     internal const int ColorsPerFrame = 7;
 

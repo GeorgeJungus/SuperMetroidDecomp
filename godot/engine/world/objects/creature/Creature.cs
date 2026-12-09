@@ -86,13 +86,6 @@ public abstract partial class Creature : RoomObject, IMoves
     protected bool MoveDownBy(Pixels distance, SlopeTreatment slopes = SlopeTreatment.Wall) =>
         Room.Mover.MoveDown(MovingBody, distance, MoveOptions.AmongBlocks with { Slopes = slopes }).Blocked;
 
-    /// <summary>Shows or hides it.</summary>
-    protected void SetShown(bool shown)
-    {
-        foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
-            visual.SetShown(shown);
-    }
-
     /// <summary>Moves its timeline on by one update and acts on the cues it reaches.</summary>
     private void StepAnimation()
     {

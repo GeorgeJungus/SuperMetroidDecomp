@@ -14,13 +14,6 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// </remarks>
 public sealed partial class SamusKinematicsState
 {
-    /// <summary>
-    /// The solid enemy Samus met moving in each direction, holding no entry for a direction where she met none, kept until
-    /// the end of the enemy pass clears them; the corpses' and idle shutters' contact tests observe this delayed result.
-    /// They name enemies of the room they were made in, which forgets them when it unloads (#1702).
-    /// </summary>
-    internal Dictionary<SamusCollisionDirection, ISolidEnemy> SolidEnemyContactsByDirection { get; } = [];
-
     /// <summary>Constructs kinematics with no owner, for block collision that moves no Samus.</summary>
     public SamusKinematicsState()
     {
@@ -87,18 +80,4 @@ public sealed partial class SamusKinematicsState
 
     /// <summary>A downward square-slope clip, or a horizontal move's alignment that adjusted her height, leaves her supported.</summary>
     internal void RestOnSlope() => PositionAdjustedBySlope = true;
-
-    /// <summary>A terrain Y move of some distance ends the slope's support.</summary>
-    internal void LeaveSlope() => PositionAdjustedBySlope = false;
-
-    /// <summary>Publishes the result of one directional solid-enemy probe: the enemy met, or null.</summary>
-    internal void RecordSolidEnemyCollision(
-        SamusCollisionDirection direction,
-        ISolidEnemy? solidEnemy)
-    {
-        if (solidEnemy is null)
-            SolidEnemyContactsByDirection.Remove(direction);
-        else
-            SolidEnemyContactsByDirection[direction] = solidEnemy;
-    }
 }

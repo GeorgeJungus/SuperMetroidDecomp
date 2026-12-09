@@ -11,9 +11,6 @@ internal sealed partial record SamusProjectileDirectionAxes(HorizontalDirection?
     /// <summary>Whether the shot moves along X: every direction but straight up or down.</summary>
     internal bool MovesHorizontally => Horizontal is not null;
 
-    /// <summary>Whether the shot moves along Y: every direction but straight left or right.</summary>
-    internal bool MovesVertically => Vertical is not null;
-
     /// <summary>Whether the shot moves straight up, facing either way.</summary>
     internal bool IsStraightUp => !MovesHorizontally && Vertical == VerticalDirection.Up;
 }

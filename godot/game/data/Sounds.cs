@@ -43,9 +43,6 @@ public static class Sounds
     /// <summary>A spin jump under water.</summary>
     public const string UnderwaterSpinJump = "samus_underwater_space_jump";
 
-    /// <summary>A jump off a wall.</summary>
-    public const string WallJump = "samus_spin_jump";
-
     /// <summary>Landing on the ground.</summary>
     public const string Land = "room_landing";
 
@@ -94,32 +91,11 @@ public static class Sounds
     /// <summary>The X-ray scope switching off.</summary>
     public const string XrayEnd = "samus_stop_xray";
 
-    /// <summary>A crystal flash.</summary>
-    public const string CrystalFlash = "samus_power_bomb_explosion";
-
     /// <summary>Energy being refilled a point at a time.</summary>
     public const string EnergyRefill = "room_incremental_energy";
 
-    /// <summary>Plunging into a liquid, or leaving one.</summary>
-    public const string Splash = "enemy_splash_in";
-
-    /// <summary>Something coming out of a liquid.</summary>
-    public const string SplashOut = "enemy_splash_out";
-
-    /// <summary>Being burnt by lava or acid.</summary>
-    public const string LiquidDamage = "enemy_liquid_damage";
-
-    /// <summary>A door cap opening.</summary>
-    public const string DoorOpen = "room_door_opened";
-
-    /// <summary>A door cap closing.</summary>
-    public const string DoorClose = "room_door_closed";
-
     /// <summary>A shot stopped by something it cannot hurt.</summary>
     public const string ShotDeflected = "enemy_dud_shot";
-
-    /// <summary>A small enemy being destroyed.</summary>
-    public const string EnemyKilled = "enemy_enemy_killed";
 
     /// <summary>Samus's body striking an enemy.</summary>
     public const string EnemyContactKill = "enemy_contact_kill";
@@ -127,56 +103,12 @@ public static class Sounds
     /// <summary>An enemy being frozen.</summary>
     public const string EnemyFrozen = "room_enemy_frozen";
 
-    /// <summary>A block crumbling.</summary>
-    public const string BlockCrumble = "enemy_block_crumble";
-
-    /// <summary>A block being broken.</summary>
-    public const string BlockBreak = "enemy_contact_block_break";
-
-    /// <summary>A save station working.</summary>
-    public const string SaveStation = "samus_saving";
-
-    /// <summary>A refill station working.</summary>
-    public const string RefillStation = "enemy_station_engaged";
-
-    /// <summary>A map station working.</summary>
-    public const string MapStation = "enemy_station_engaged";
-
-    /// <summary>An elevator moving.</summary>
-    public const string Elevator = "room_elevator";
-
-    /// <summary>The ground shaking.</summary>
-    public const string Earthquake = "enemy_lavaquake";
-
-    /// <summary>An explosion.</summary>
-    public const string Explosion = "enemy_small_explosion";
-
-    /// <summary>A large explosion.</summary>
-    public const string BigExplosion = "enemy_big_explosion";
-
     /// <summary>A menu's cursor moving.</summary>
     public const string MenuMove = "samus_menu_cursor";
-
-    /// <summary>A menu's choice being accepted.</summary>
-    public const string MenuAccept = "samus_menu_confirm";
-
-    /// <summary>A letter of narration appearing.</summary>
-    public const string Typing = "room_typewriter";
 
     /// <summary>A foot of her run coming down.</summary>
     public const string Footsteps = "room_footsteps";
 
     /// <summary>A suit becoming hers.</summary>
     public const string SuitAcquired = "enemy_suit_acquired";
-
-    /// <summary>Every one of them.</summary>
-    public static IReadOnlyList<string> All { get; } =
-    [
-        SpinJump, SpaceJump, ScrewAttack, UnderwaterSpinJump, WallJump, Land, HardLand, SamusHurt, LowEnergy, SpeedBooster,
-        StoredShine, Shinespark, ShinesparkEnd, Charging, ItemSelect, GrappleFire, GrappleLatch, GrappleRelease, Xray, XrayEnd,
-        CrystalFlash, EnergyRefill, Splash, SplashOut, LiquidDamage, DoorOpen, DoorClose, ShotDeflected, EnemyKilled, EnemyFrozen,
-        BlockCrumble, BlockBreak, SaveStation, RefillStation, MapStation, Elevator, Earthquake, Explosion,
-        BigExplosion, MenuMove, MenuAccept, Typing, SamusStop, SpinJumpStop, ScrewAttackStop, EnemyStop, RoomStop, PowerBombExplosion,
-        SpeedBoosterStop, ChargingResumed, EnemyContactKill, SpinJumpResumed, Footsteps, SuitAcquired,
-    ];
 }

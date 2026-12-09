@@ -17,25 +17,4 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 /// </summary>
 internal partial class EnemyProjectileBehavior
 {
-    /// <summary>Creates the animation a destroying shot starts, or null when the kind plays the shared delete animation.</summary>
-    private readonly Func<EnemyProjectileAnimation>? _shot;
-
-    /// <summary>Creates the animation touching Samus starts, or null when the kind has no touch animation of its own.</summary>
-    private readonly Func<EnemyProjectileAnimation>? _touch;
-
-    /// <summary>A kind that reacts to shots and Samus's touch with the animations the factories create.</summary>
-    /// <param name="shot">The animation a destroying shot starts, or null for the shared delete animation.</param>
-    /// <param name="touch">The animation touching Samus starts, or null when the kind has none of its own.</param>
-    internal EnemyProjectileBehavior(Func<EnemyProjectileAnimation>? shot = null, Func<EnemyProjectileAnimation>? touch = null)
-    {
-        _shot = shot;
-        _touch = touch;
-    }
-
-    /// <summary>
-    /// The motion a projectile of <paramref name="kind"/> starts with when its spawner binds this behaviour to it (#1843),
-    /// or null when it starts holding still. A kind of this class itself never moves itself.
-    /// </summary>
-    /// <param name="kind">What the freshly spawned projectile is.</param>
-    internal virtual EnemyProjectileMotion? InitialMotion(RoomEnemyProjectileKind kind) => null;
 }

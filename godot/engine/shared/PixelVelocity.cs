@@ -16,10 +16,4 @@ public readonly record struct PixelVelocity(Pixels X, Pixels Y)
 
     /// <summary>This speed with its vertical part replaced.</summary>
     public PixelVelocity WithY(Pixels y) => this with { Y = y };
-
-    /// <summary>This speed after an acceleration has acted on it for one update.</summary>
-    public static PixelVelocity operator +(PixelVelocity velocity, PixelVelocity acceleration) =>
-        new(velocity.X + acceleration.X, velocity.Y + acceleration.Y);
-
-    public static PixelVelocity operator -(PixelVelocity velocity) => new(-velocity.X, -velocity.Y);
 }

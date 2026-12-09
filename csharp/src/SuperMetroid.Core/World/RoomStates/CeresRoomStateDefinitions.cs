@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>The initialization settings of each Ceres room state, named for their rooms.</summary>
 public static partial class CeresRoomStateDefinitions
 {
-
     /// <summary>The Ceres Elevator room's default state.</summary>
     public static RoomStateSettings CeresElevatorDefault { get; } =
         new("CeresElevatorDefault", RoomLevelDefinitions.CeresElevator, RoomGraphicsSet.BlueCeresElevator, new RoomMusic(MusicDataSet.Ceres, RoomMusicTrack.Plays(MusicTrack.CeresStation)), SuperMetroid.Core.Fx.RoomFxDefinitions.CeresElevator, RoomEnemyPopulationDefinitions.CeresElevatorDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.CeresElevatorShaft, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresElevator, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.Cleared, RoomSetupBehavior.SpawnCeresHaze) { TurningFloor = RoomTurningFloor.ElevatorShaft };

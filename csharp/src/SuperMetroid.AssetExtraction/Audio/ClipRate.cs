@@ -5,8 +5,7 @@ using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// The rate clips are rendered at, as a whole number of frames in each 60-Hz update: the S-DSP's native 534, which the
-/// classic game's mixer and sound clock are built on, or another a game's own mixer, tied to no clock, plays them at. Every position the driver analysis finds is a native sample; a clip at another rate places it at the same
+/// The rate clips are rendered at, as a whole number of frames in each 60-Hz update: the S-DSP's native 534, or another a game's own mixer, tied to no clock, plays them at. Every position the driver analysis finds is a native sample; a clip at another rate places it at the same
 /// moment, so updates' boundaries fall on whole frames in both.
 /// </summary>
 /// <param name="FramesPerUpdate">Frames in one update.</param>

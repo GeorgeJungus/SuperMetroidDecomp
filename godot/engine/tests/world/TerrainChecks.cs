@@ -46,9 +46,9 @@ public sealed class TerrainChecks
         Expect.Equal(1, room.Terrain.TakeHit(Shot, area).Count);
         Expect.True(room.Terrain.Blocks[0].Broken);
 
-        // Broken, it stands in the way until the terrain's own step.
+        // Broken, it stands in the way until the blocks' step.
         Expect.True(room.Terrain.IsSolidIn(area, SlopeTreatment.Climb));
-        room.Terrain.Step();
+        room.Terrain.StepChanges();
         Expect.False(room.Terrain.IsSolidIn(area, SlopeTreatment.Climb));
     }
 
@@ -70,10 +70,10 @@ public sealed class TerrainChecks
         room.Terrain.TakeHit(Shot, area);
 
         for (int update = 0; update < 3; update++)
-            room.Terrain.Step();
+            room.Terrain.StepChanges();
         Expect.True(room.Terrain.Blocks[0].Broken);
 
-        room.Terrain.Step();
+        room.Terrain.StepChanges();
         Expect.False(room.Terrain.Blocks[0].Broken);
         Expect.True(room.Terrain.IsSolidIn(area, SlopeTreatment.Climb));
     }
@@ -84,7 +84,7 @@ public sealed class TerrainChecks
         using var room = new StandInRoom("S.", "##");
         room.Terrain.TakeHit(Shot, new PixelRect(0, 0, 16, 16));
         for (int update = 0; update < 100; update++)
-            room.Terrain.Step();
+            room.Terrain.StepChanges();
         Expect.True(room.Terrain.Blocks[0].Broken);
     }
 
@@ -96,9 +96,9 @@ public sealed class TerrainChecks
         room.Terrain.StandOn(feet);
 
         // It lasts two updates, the one it is stood on and the next.
-        room.Terrain.Step();
+        room.Terrain.StepChanges();
         Expect.False(room.Terrain.Blocks[0].Broken);
-        room.Terrain.Step();
+        room.Terrain.StepChanges();
         Expect.True(room.Terrain.Blocks[0].Broken);
     }
 

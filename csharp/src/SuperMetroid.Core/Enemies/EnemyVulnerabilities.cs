@@ -19,15 +19,4 @@ public sealed partial record EnemyVulnerabilities(
     EnemyOrdnanceVulnerability Ordnance,
     EnemyContactVulnerability Contact)
 {
-    /// <summary>
-    /// The ordnance response each of the four combinations that pair Spazer with Plasma reads, in the order they count:
-    /// the missile, Super Missile, bomb and Power Bomb responses.
-    /// </summary>
-    private Dictionary<SamusBeamCombination, EnemyWeaponVulnerability> UnauthoredResponses => new()
-    {
-        [SamusBeamCombination.SpazerPlasma] = Ordnance.Missile,
-        [SamusBeamCombination.SpazerPlasmaWave] = Ordnance.SuperMissile,
-        [SamusBeamCombination.SpazerPlasmaIce] = Ordnance.Bomb,
-        [SamusBeamCombination.SpazerPlasmaIceWave] = Ordnance.PowerBomb,
-    };
 }

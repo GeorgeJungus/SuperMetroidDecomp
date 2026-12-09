@@ -83,13 +83,6 @@ public sealed partial class SamusShinesparkState
     internal static SamusPoseId WindupPose(SamusFacingDirection facing) =>
         facing == SamusFacingDirection.Right ? SamusPoseId.ShinesparkWindupRightPose : SamusPoseId.ShinesparkWindupLeftPose;
 
-    /// <summary>The two shinespark demos start the windup without a stored shine.</summary>
-    internal void BeginDemoLaunch(SamusState samus, ShinesparkLaunch launch)
-    {
-        InitializeWindup(samus);
-        BeginDirectionalLaunch(samus, launch);
-    }
-
     /// <summary>Cancels beam charge and installs the spark windup, shade and boost state.</summary>
     private void InitializeWindup(SamusState samus)
     {

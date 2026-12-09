@@ -21,21 +21,6 @@ public readonly partial record struct RidleyTailAngle : IComparable<RidleyTailAn
     /// <summary>The angle turned <paramref name="steps"/> steps of the turn counterclockwise.</summary>
     public RidleyTailAngle TurnedCounterclockwise(int steps) => new(StepsFromStraightDown + steps);
 
-    /// <summary>The angle turned <paramref name="turn"/> counterclockwise.</summary>
-    public RidleyTailAngle TurnedCounterclockwise(RidleyTailTurn turn) => TurnedCounterclockwise(turn.Steps);
-
-    /// <summary>The angle turned <paramref name="steps"/> steps of the turn clockwise.</summary>
-    public RidleyTailAngle TurnedClockwise(int steps) => new(StepsFromStraightDown - steps);
-
-    /// <summary>The angle turned <paramref name="turn"/> clockwise.</summary>
-    public RidleyTailAngle TurnedClockwise(RidleyTailTurn turn) => TurnedClockwise(turn.Steps);
-
-    /// <summary>Whether <paramref name="left"/> lies at or clockwise of <paramref name="right"/>.</summary>
-    public static bool operator <=(RidleyTailAngle left, RidleyTailAngle right) => left.CompareTo(right) <= 0;
-
-    /// <summary>Whether <paramref name="left"/> lies at or counterclockwise of <paramref name="right"/>.</summary>
-    public static bool operator >=(RidleyTailAngle left, RidleyTailAngle right) => left.CompareTo(right) >= 0;
-
     /// <summary>Orders angles from clockwise to counterclockwise.</summary>
     public int CompareTo(RidleyTailAngle other) => StepsFromStraightDown.CompareTo(other.StepsFromStraightDown);
 

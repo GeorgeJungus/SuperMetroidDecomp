@@ -942,14 +942,6 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
         }
     }
 
-    /// <summary>Plays one update of the terrain: its animations (<see cref="StepAnimations"/>) and its changes (<see cref="StepChanges"/>), shown (<see cref="ShowChanges"/>).</summary>
-    public void Step()
-    {
-        StepAnimations();
-        StepChanges();
-        ShowChanges();
-    }
-
     /// <summary>
     /// Moves the terrain's moving tiles on by one update.
     /// </summary>

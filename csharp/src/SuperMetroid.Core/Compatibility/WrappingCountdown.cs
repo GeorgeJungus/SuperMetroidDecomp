@@ -10,14 +10,14 @@ namespace SuperMetroid.Core.Compatibility;
 /// <list type="bullet">
 /// <item><b>Expires on reaching zero</b> (<c>CountdownStep.IsZero</c>): a timer started at N expires on its Nth
 /// step. A timer started at zero wraps instead and waits 65535 steps.</item>
-/// <item><b>Expires on running past zero</b> (<see cref="CountdownStep.IsNegative"/>): a timer started at N expires on
+/// <item><b>Expires on running past zero</b> (<c>CountdownStep.IsNegative</c>): a timer started at N expires on
 /// step N + 1; a timer started at zero expires on the first step.</item>
 /// <item><b>Expires on either</b> (<c>CountdownStep.IsZeroOrNegative</c>).</item>
 /// <item><b>Stops at zero</b> (<c>DecrementToZero</c>): the one form that never wraps.</item>
 /// </list>
 /// </para>
 /// <para>
-/// <b>Negative.</b> A countdown at 32768 or more is negative (<see cref="IsNegative"/>): it has run past zero, and an owner
+/// <b>Negative.</b> A countdown at 32768 or more is negative (<c>IsNegative</c>): it has run past zero, and an owner
 /// that tests for expiry by sign treats it as expired. A timer started that high therefore reads as already expired to
 /// such an owner while it keeps counting for tens of thousands of frames to an owner that waits for zero.
 /// </para>
@@ -36,18 +36,15 @@ namespace SuperMetroid.Core.Compatibility;
 /// with no clamp; the full-movie replays (the Ridley full movie and the 13% SMV) step every enemy, boss, Samus and frontend
 /// countdown through this type and match the recording on every update. The wrap itself is observable where a timer is
 /// stepped from zero: the Ceres hall's debris waits as long as the elevator shaft's last turn step reads as a countdown
-/// (<see cref="ShaftTurnSetsDebrisWait"/>).
+/// (<c>ShaftTurnSetsDebrisWait</c>).
 /// </para>
 /// <para>
-/// Gameplay reads a countdown only through these named tests and the <see cref="RemainingFrames"/> it has left; checks and
+/// Gameplay reads a countdown only through these named tests and the <c>RemainingFrames</c> it has left; checks and
 /// codecs read its stored count through test-support.
 /// </para>
 /// </summary>
 public readonly partial record struct WrappingCountdown
 {
-    /// <summary>The frames at which a countdown reads as negative: it has run past zero.</summary>
-    private const int NegativeFrom = 1 << 15;
-
     /// <summary>
     /// The most frames a countdown can start at, 65535: one less than the frames a countdown started at zero waits
     /// after wrapping. A duration or delay that is only ever loaded into a countdown is bounded by it.
@@ -60,58 +57,20 @@ public readonly partial record struct WrappingCountdown
     /// <summary>Stores <paramref name="frames"/> exactly; callers use <see cref="Start"/>.</summary>
     private WrappingCountdown(ushort frames) => count = frames;
 
-    /// <summary>
-    /// The frames left on the countdown, 0 through 65535, read where an owner uses its timer's length: as an index into a
-    /// table of positions or offsets, as a duration handed to another owner, or as the count a step compares. A countdown
-    /// run past zero reads as the large count it wrapped to.
-    /// </summary>
-    public int RemainingFrames => count;
-
     /// <summary>Whether the countdown has no frames left.</summary>
     public bool IsZero => count == 0;
 
-    /// <summary>Whether the countdown has run past zero (32768 or more): expired, for an owner that tests by sign.</summary>
-    public bool IsNegative => count >= NegativeFrom;
-
-    /// <summary>Whether the countdown has no frames left or has run past zero.</summary>
-    public bool IsZeroOrNegative => IsZero || IsNegative;
-
-    /// <summary>
-    /// The position in a cycle of <paramref name="phases"/> looks, each lasting <paramref name="phaseFrames"/> frames, that
-    /// the frames left select: a shake offset or a colour that steps as the timer runs down.
-    /// </summary>
-    /// <param name="phaseFrames">The frames each look lasts, positive.</param>
-    /// <param name="phases">The looks in the cycle, positive.</param>
-    public int CyclePhase(int phaseFrames, int phases) => count / Ensure.BetweenInclusive(1, ushort.MaxValue, phaseFrames) % Ensure.BetweenInclusive(1, ushort.MaxValue, phases);
-
-    /// <summary>
-    /// The place in <paramref name="looks"/>, one shown each frame in turn as the countdown runs down, that the frames left
-    /// select (#2421): a countdown at a multiple of their count stands at the last, so running down from there takes them
-    /// from the first. A shaking room's sides follow its earthquake's frames so.
-    /// </summary>
-    /// <param name="looks">The looks in the order they are shown, one or more.</param>
-    /// <exception cref="ArgumentException">There are no looks.</exception>
-    internal CyclingSequence<T> PlaceIn<T>(IReadOnlyList<T> looks)
-    {
-        if (Ensure.NotNull(looks).Count == 0)
-            throw new ArgumentException("A countdown selects a place among one or more looks.", nameof(looks));
-        return CyclingSequence<T>.At(looks, looks.Count - 1 - CyclePhase(1, looks.Count));
-    }
-
     /// <summary>
     /// Starts a countdown at <paramref name="frames"/>, 0 through 65535, kept exactly: a duration of 32768 or more starts
-    /// a countdown that already reads as run past zero (<see cref="IsNegative"/>).
+    /// a countdown that already reads as run past zero (<c>IsNegative</c>).
     /// </summary>
     public static WrappingCountdown Start(int frames) =>
         new((ushort)Ensure.BetweenInclusive(0, ushort.MaxValue, frames));
 
-    /// <summary>A countdown started at one frame: its next step takes it to zero.</summary>
-    public static WrappingCountdown OneFrame => Start(1);
-
     /// <summary>
     /// Takes one frame away, wrapping a countdown at zero to 65535. Store <see cref="CountdownStep.Remaining"/> and test
     /// the owner's expiry rule on the step: <c>CountdownStep.IsZero</c> for a timer that expires on reaching zero,
-    /// <see cref="CountdownStep.IsNegative"/> for one that expires on running past it, or
+    /// <c>CountdownStep.IsNegative</c> for one that expires on running past it, or
     /// <c>CountdownStep.IsZeroOrNegative</c> for either.
     /// </summary>
     public CountdownStep Decrement() => WrappingCounter.Decrement(count);

@@ -66,7 +66,7 @@ public sealed class ObjectsChecks
         var enemy = world.Place(new StandInEnemy { Name = "Guard" }, 200, 40);
         Barrier door = PlaceBarrier(world, "Door", 96, 40);
         door.AnyHit = 1;
-        door.HeldShutBy = Condition.Of(ConditionKind.RoomHasNoEnemies);
+        door.HeldShutBy = new Condition { Kind = ConditionKind.RoomHasNoEnemies };
         world.Setup();
         Collider part = EntityNode.ColliderOf(door, ColliderRole.Hurtbox) ?? throw new CheckFailedException("no hurtbox");
 
@@ -117,7 +117,7 @@ public sealed class ObjectsChecks
         using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
         world.Session.Progress.Record("grey door opened");
         Barrier door = PlaceBarrier(world, "Door", 96, 40);
-        door.HeldShutBy = Condition.Of(ConditionKind.FactRecorded, "boss beaten");
+        door.HeldShutBy = new Condition { Kind = ConditionKind.FactRecorded, About = "boss beaten" };
         door.RememberedAs = "grey door opened";
         door.Remembered = Barrier.RememberedAsWhat.Plain;
         world.Setup();
@@ -257,7 +257,7 @@ public sealed class ObjectsChecks
         var boss = world.Place(new StandInEnemy { Name = "Boss" }, 220, 40);
         var door = PlaceBarrier(world, "Exit", 16, 40);
         door.AnyHit = 1;
-        door.HeldShutBy = Condition.Of(ConditionKind.FactRecorded, "boss beaten");
+        door.HeldShutBy = new Condition { Kind = ConditionKind.FactRecorded, About = "boss beaten" };
         var encounter = world.Place(new BossEncounter
         {
             Name = "Fight", Boss = new NodePath("../Boss"), RememberedAs = "boss beaten", Size = new Vector2I(64, 96),

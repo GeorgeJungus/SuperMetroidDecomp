@@ -6,12 +6,6 @@ namespace SuperMetroid.Core.Rooms.Doors;
 /// </summary>
 public readonly partial record struct DoorSamusSpeed
 {
-    /// <summary>The default push through a vertical door: one and a half pixels per step.</summary>
-    private static readonly SignedEightEight VerticalDefault = Pixels(1, 1, 2);
-
-    /// <summary>The default push through a horizontal door: twenty-five thirty-seconds of a pixel per step.</summary>
-    private static readonly SignedEightEight HorizontalDefault = Pixels(0, 25, 32);
-
     /// <summary>The door's own speed, or <see langword="null"/> for the axis default.</summary>
     private readonly SignedEightEight? _perStep;
 

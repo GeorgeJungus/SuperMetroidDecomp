@@ -17,9 +17,6 @@ internal abstract partial record StationOperationPhase
     /// <summary>No access sequence is in progress.</summary>
     private sealed partial record IdlePhase : StationOperationPhase;
 
-    /// <summary>The access has finished; leaving the map screen still owns Samus's release.</summary>
-    private sealed partial record AwaitingMapUnpausePhase : StationOperationPhase;
-
     /// <summary>
     /// Samus's touch was accepted at <paramref name="Use"/> (#2545, #2562): the station's next update starts the arm there,
     /// as the game's station starts it an update after the touch; a later accepted touch before then replaces it.

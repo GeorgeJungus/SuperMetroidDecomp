@@ -12,7 +12,6 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 /// </summary>
 internal static partial class ScreenPaletteColours
 {
-
     /// <summary>The title's palette.</summary>
     internal static ReadOnlySpan<RgbColor> TitleColours(TitlePalettePresentation palette) =>
         Ensure.NotNull(palette).Colours.AsSpan();

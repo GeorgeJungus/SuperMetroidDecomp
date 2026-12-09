@@ -8,11 +8,6 @@ internal sealed partial class BlockReactionObjects
 {
     /// <summary>The room's places, where a reaction's room object takes the first free one in update order.</summary>
     private readonly RoomObjectPlaceList _places;
-    /// <summary>
-    /// The blocks broken open: each is the block a breakup started at, whose breakup has shown its last stage and has not
-    /// grown back since.
-    /// </summary>
-    private readonly HashSet<Position16<RoomBlocks>> _brokenOpenBlocks = [];
 
     /// <summary>What the parent blocks the setups write show: their installed pictures (#1580).</summary>
     private readonly IRoomObjectDrawing _drawing;
@@ -121,10 +116,4 @@ internal sealed partial class BlockReactionObjects
         level.SetTerrain(position, restore.WithCollision(RoomCollisionType.Air));
         return true;
     }
-
-    /// <summary>
-    /// Whether a breakup that started at <paramref name="block"/> has shown its last stage, breaking the block open,
-    /// and the block has not grown back since.
-    /// </summary>
-    internal bool IsBrokenOpen(Position16<RoomBlocks> block) => _brokenOpenBlocks.Contains(block);
 }

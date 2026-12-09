@@ -12,12 +12,6 @@ internal abstract partial record NoobTubePieceStart
     {
     }
 
-    /// <summary>A piece that starts the animation beginning at <paramref name="Segment"/>: the crack or a bubble.</summary>
-    /// <param name="Segment">The segment the piece's animation begins at.</param>
-    internal sealed partial record AtSegment(NoobTubeProjectileSegment Segment) : NoobTubePieceStart
-    {
-    }
-
     /// <summary>A glass shard, which starts its own flight.</summary>
     /// <param name="Shard">The shard whose flight it starts.</param>
     internal sealed partial record ShardFlight(NoobTubeShard Shard) : NoobTubePieceStart

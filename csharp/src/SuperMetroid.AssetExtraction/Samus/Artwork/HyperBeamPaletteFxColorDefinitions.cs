@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 /// </summary>
 internal static partial class HyperBeamPaletteFxColorDefinitions
 {
-
     /// <summary>The ten records of the Hyper Beam program and the eight colours each writes.</summary>
     internal static PaletteFxColorFrames ColorFrames { get; } = PaletteFxColorFrames.Of(ColourEffectId.HyperBeam, SamusColourSets.HyperBeamColours);
 }

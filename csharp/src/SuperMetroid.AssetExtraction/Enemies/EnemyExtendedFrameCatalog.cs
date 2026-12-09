@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public sealed partial class EnemyExtendedFrameCatalog
 {
-
     /// <summary>The compiled frame components and display bindings.</summary>
     internal readonly EnemyExtendedFrameSelection selection;
 

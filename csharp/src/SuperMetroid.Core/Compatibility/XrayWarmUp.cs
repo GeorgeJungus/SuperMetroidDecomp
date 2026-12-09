@@ -19,18 +19,6 @@ public readonly partial record struct XrayWarmUp
     /// <summary>The updates the warm-up lasts.</summary>
     internal const int Updates = 8;
 
-    /// <summary>The warm-up's updates that pass before the room shows the X-ray's blend.</summary>
-    public const int UpdatesBeforeBlend = 2;
-
-    /// <summary>A warm-up with <paramref name="updatesLeft"/> updates still to spend.</summary>
-    private XrayWarmUp(int updatesLeft) => UpdatesLeft = updatesLeft;
-
     /// <summary>The warm-up's updates still to spend, from <see cref="Updates"/> down to zero.</summary>
     internal int UpdatesLeft { get; }
-
-    /// <summary>The warm-up's updates already spent.</summary>
-    public int UpdatesSpent => Updates - UpdatesLeft;
-
-    /// <summary>Whether the warm-up is over, so the beam's own step runs.</summary>
-    public bool IsOver => UpdatesLeft == 0;
 }

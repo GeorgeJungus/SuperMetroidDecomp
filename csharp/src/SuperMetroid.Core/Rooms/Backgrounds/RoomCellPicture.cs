@@ -32,9 +32,6 @@ public readonly partial record struct RoomCellPicture
     /// <summary>Keeps what the cell shows.</summary>
     private RoomCellPicture(Shown shown) => this.shown = shown;
 
-    /// <summary>A cell that shows nothing.</summary>
-    public static RoomCellPicture Nothing { get; } = new(new ShownNothing());
-
     /// <summary>The block shown, by its number in the room tileset's block set.</summary>
     /// <exception cref="InvalidOperationException">The cell shows a collectible's picture or nothing.</exception>
     public int Block => shown is ShownBlock block ? block.Block

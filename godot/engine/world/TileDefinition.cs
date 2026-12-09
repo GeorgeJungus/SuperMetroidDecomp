@@ -37,7 +37,4 @@ public sealed record TileDefinition(TileKind Kind, SlopeShape? Slope, string Blo
 
     /// <summary>The picture it shows <paramref name="updates"/> updates into its room's stay.</summary>
     public string PictureAt(long updates) => Frames.Count > 0 ? Frames[(int)(updates / FrameUpdates % Frames.Count)] : Picture;
-
-    /// <summary>Open space, drawn as nothing.</summary>
-    public static TileDefinition Empty { get; } = new(TileKind.Empty, null, "", 1, 1, "");
 }

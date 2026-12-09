@@ -22,7 +22,4 @@ public static partial class EscapeAnimalWallDefinitions
 
     /// <summary>The collision type of the blocks below the origin, which extend it.</summary>
     public const RoomCollisionType ExtensionCollisionType = RoomCollisionType.VerticalExtension;
-
-    /// <summary>The extension blocks' behaviour: a displacement of one block up, onto the block above.</summary>
-    public static readonly RoomBlockBehavior ExtensionBehavior = RoomBlockBehavior.Extending(-1);
 }

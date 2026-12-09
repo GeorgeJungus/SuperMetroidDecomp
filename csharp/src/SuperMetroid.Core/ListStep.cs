@@ -26,10 +26,6 @@ public readonly partial record struct ListStep<T>
     /// <summary>The entry after this one in a cycling walk: the list's first follows its last.</summary>
     public ListStep<T> NextInCycle => new(_list, (Place + 1) % _list.Count);
 
-    /// <summary>The first entry of <paramref name="list"/>.</summary>
-    /// <exception cref="ArgumentException">The list is empty.</exception>
-    public static ListStep<T> FirstOf(IReadOnlyList<T> list) => At(list, 0);
-
     /// <summary>The entry at <paramref name="place"/> of <paramref name="list"/>, counting from zero.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The list has no such place.</exception>
     public static ListStep<T> At(IReadOnlyList<T> list, int place) =>

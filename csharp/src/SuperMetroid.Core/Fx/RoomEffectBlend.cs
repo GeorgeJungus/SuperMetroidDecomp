@@ -11,7 +11,6 @@ namespace SuperMetroid.Core.Fx;
 /// </summary>
 public abstract partial record RoomEffectBlend
 {
-
     /// <summary>Whether the overlay adds its colours, brightening what it blends with, or subtracts them, darkening it.</summary>
     public required BlendOperation Operation { get; init; }
 }

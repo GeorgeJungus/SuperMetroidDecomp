@@ -16,7 +16,6 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// </remarks>
 public static partial class RoomScrollOverreadFiles
 {
-
     /// <summary>Each explicit layout's cells past its screens, read from the cartridge's scroll tables.</summary>
     internal static Dictionary<string, IReadOnlyList<RoomScrollState>> Cells(ISnesAddressSpace bus)
     {

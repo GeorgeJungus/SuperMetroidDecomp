@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// A place along the shared quadratic speed curve (<see cref="QuadraticSpeedCurve"/>), counted in 256ths of a mark: its
+/// A place along the shared quadratic speed curve (<c>QuadraticSpeedCurve</c>), counted in 256ths of a mark: its
 /// whole marks select the mark whose speed applies, and its fraction carries a slower climb or fall toward the next mark.
 /// The enemies that accelerate along the curve (the boulders, the Ki-Hunter's detached wing, the large Maridia snail,
 /// Botwoon's falling head, the Puyo, and the whole-mark movers: the Beetom's, Choot's and hoppers' hops, the platforms,
@@ -27,17 +27,8 @@ public readonly partial record struct QuadraticSpeedCurvePlace : IComparable<Qua
     /// <summary>The curve's start, its first mark with no fraction: the place an accelerating mover starts from.</summary>
     public static QuadraticSpeedCurvePlace Start => default;
 
-    /// <summary>The place one mark past <c>LastMark</c>, where the curve has no speed.</summary>
-    public static QuadraticSpeedCurvePlace PastLastMark => FromMarks(QuadraticSpeedCurveDefinitions.MarkCount);
-
-    /// <summary>The finest step along the curve: a 256th of a mark.</summary>
-    public static QuadraticSpeedCurvePlace FinestStep => FromTwoHundredFiftySixthsOfMark(1);
-
     /// <summary>The place <paramref name="marks"/> whole marks along the curve, or the step of that many marks.</summary>
     public static QuadraticSpeedCurvePlace FromMarks(int marks) => new(checked(marks * TwoHundredFiftySixthsPerMark));
-
-    /// <summary>The place <paramref name="twoHundredFiftySixths"/> 256ths of a mark along the curve, or the step of that many.</summary>
-    internal static QuadraticSpeedCurvePlace FromTwoHundredFiftySixthsOfMark(int twoHundredFiftySixths) => new(twoHundredFiftySixths);
 
     /// <summary>
     /// The place <paramref name="numerator"/> <paramref name="denominator"/>ths of a mark along the curve, or the step of that
@@ -50,28 +41,6 @@ public readonly partial record struct QuadraticSpeedCurvePlace : IComparable<Qua
     /// <summary>The whole marks of the place, its fraction dropped toward negative infinity.</summary>
     public int WholeMarks => InTwoHundredFiftySixthsOfMark >> TwoHundredFiftySixthsPerMarkExponent;
 
-    /// <summary>The speed that applies at this place: the speed of its whole marks.</summary>
-    /// <exception cref="InvalidDataException">The place lies past the curve's last mark or before its start.</exception>
-    public QuadraticCurveSpeed Speed => QuadraticSpeedCurve.AtMark(WholeMarks);
-
-    /// <summary>The place moved on by <paramref name="step"/>.</summary>
-    public static QuadraticSpeedCurvePlace operator +(QuadraticSpeedCurvePlace place, QuadraticSpeedCurvePlace step) =>
-        new(checked(place.InTwoHundredFiftySixthsOfMark + step.InTwoHundredFiftySixthsOfMark));
-
-    /// <summary>
-    /// How many whole steps of <paramref name="step"/> reach this place from the curve's start (#2537), for a place at or
-    /// after the start: the place's share of the step, rounded down.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The place lies before the start or the step does not move forward.</exception>
-    public int StepsOf(QuadraticSpeedCurvePlace step) =>
-        Ensure.AtLeastZero(InTwoHundredFiftySixthsOfMark) / Ensure.BetweenInclusive(1, int.MaxValue, step.InTwoHundredFiftySixthsOfMark);
-
     /// <summary>Orders places by how far along the curve they lie.</summary>
     public int CompareTo(QuadraticSpeedCurvePlace other) => InTwoHundredFiftySixthsOfMark.CompareTo(other.InTwoHundredFiftySixthsOfMark);
-
-    /// <summary>Whether <paramref name="left"/> lies no further along the curve.</summary>
-    public static bool operator <=(QuadraticSpeedCurvePlace left, QuadraticSpeedCurvePlace right) => left.CompareTo(right) <= 0;
-
-    /// <summary>Whether <paramref name="left"/> lies no earlier along the curve.</summary>
-    public static bool operator >=(QuadraticSpeedCurvePlace left, QuadraticSpeedCurvePlace right) => left.CompareTo(right) >= 0;
 }

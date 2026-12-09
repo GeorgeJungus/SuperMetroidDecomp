@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class TitleLogoFadePaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes fifteen live BGR555 colors.</summary>
     internal const int ColorsPerFrame = 15;
 

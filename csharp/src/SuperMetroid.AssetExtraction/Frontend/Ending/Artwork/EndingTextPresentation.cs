@@ -67,7 +67,7 @@ public sealed partial class EndingTextPresentation
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="ReadTypewriter"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static EndingTypewriterText CompileTypewriter(EndingTypewriterDocument document)
     {
         Ensure.NotNull(document);
@@ -90,8 +90,7 @@ public sealed partial class EndingTextPresentation
 
     /// <summary>
     /// Validates the ending text document, compiling its bounded panel labels and keeping the result and subtitle tiles,
-    /// without importing cinematic timers or instructions. The typewriter text is installed on its own
-    /// (<see cref="WriteTypewriter"/>) and validated where the game reads it (<see cref="ReadTypewriter"/>).
+    /// without importing cinematic timers or instructions.
     /// </summary>
     /// <param name="document">The document.</param>
     /// <returns>A presentation with validated dimensions and glyphs.</returns>

@@ -7,7 +7,4 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public interface IGameplayShadingSource
 {
-    /// <summary>Lays the shades and effects the owner's state shows over the pictures it colours.</summary>
-    /// <param name="frame">The frame's shading as it is gathered.</param>
-    void ShadeGameplay(GameplayShadingBuilder frame);
 }

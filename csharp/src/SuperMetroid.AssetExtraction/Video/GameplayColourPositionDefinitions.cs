@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Video;
 /// </summary>
 internal static partial class GameplayColourPositionDefinitions
 {
-
     /// <summary>
     /// The colour a room shows where nothing is drawn: the background half's first, which the room's colour effects change
     /// as they change its tiles' colours (#1544). The import turns it into the colour a block sheet's manifest names as its

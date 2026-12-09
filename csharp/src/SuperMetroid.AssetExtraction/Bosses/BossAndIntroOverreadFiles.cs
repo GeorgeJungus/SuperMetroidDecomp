@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// </summary>
 public static partial class BossAndIntroOverreadFiles
 {
-
     /// <summary>Builds every service from a validated document.</summary>
     /// <exception cref="InvalidDataException">The document has an unsupported version or a value out of its range.</exception>
     internal static BossAndIntroOverreadServices Services(BossAndIntroOverreadDocument document)

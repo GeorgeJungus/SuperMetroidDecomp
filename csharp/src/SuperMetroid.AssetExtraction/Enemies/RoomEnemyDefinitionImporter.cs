@@ -7,7 +7,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>Reads native 64-byte bank-$A0 enemy headers during cartridge import.</summary>
 public static partial class RoomEnemyDefinitionImporter
 {
-
     /// <summary>The tile set the bank-$A0 header at <paramref name="headerPointer"/> names.</summary>
     /// <param name="bus">Address space that exposes the import-only cartridge source.</param>
     /// <param name="headerPointer">The header's bank-$A0 pointer; a verification fixture may seed one for an identity no member has.</param>

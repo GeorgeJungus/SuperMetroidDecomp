@@ -846,9 +846,6 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// </summary>
     protected virtual Health HealthOf(Collider part) => Health;
 
-    /// <summary>The enemy's reactions as its data file gives them.</summary>
-    protected Reactions Reactions => _reactions;
-
     /// <summary>What the enemy leaves when it is destroyed, as its data file gives it.</summary>
     protected DropTable Drops => _drops;
 
@@ -1112,18 +1109,6 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         Room.Mover.MoveDown(RequireBody(), Velocity.Y, options with { StoppedBySolids = false });
 
     /// <summary>
-    /// Moves the enemy by <paramref name="offset"/> through everything, carrying along whoever stands on its solid
-    /// collider and pushing ahead whoever is in its way. An enemy with no solid collider on just moves.
-    /// </summary>
-    protected void MoveCarrying(PixelOffset offset)
-    {
-        if (Solid is { Enabled: true } solid)
-            Room.Mover.MoveSolid(solid, offset);
-        else
-            Position += offset;
-    }
-
-    /// <summary>
     /// Whether the player stands on the enemy's solid collider: the two overlap across, the player's feet are no
     /// more than <paramref name="feetAbove"/> pixels over its top, and the middle of the player, reckoned that many
     /// pixels lower, lies above the collider's own. So a rider sunk into the top rides still, until their middle
@@ -1152,16 +1137,6 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         // their own move.
         MoveOptions carried = MoveOptions.AmongBlocks with { Slopes = SlopeTreatment.Wall, StoppedByWaysOut = false };
         Room.Player.MoveFromOutside(offset, carried);
-    }
-
-    /// <summary>Whether the enemy stands on terrain, or on a solid that stands as part of the room.</summary>
-    protected bool IsOnGround => Room.Mover.IsOnGround(RequireBody(), MoveOptions.AmongBlocks);
-
-    /// <summary>Whether the player's body is within the given distances of the enemy, across and down.</summary>
-    protected bool PlayerIsWithin(int across, int down)
-    {
-        PixelOffset toPlayer = Target - Position;
-        return toPlayer.X.Abs() < Pixels.FromWhole(across) && toPlayer.Y.Abs() < Pixels.FromWhole(down);
     }
 
     /// <inheritdoc/>

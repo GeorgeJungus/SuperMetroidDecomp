@@ -7,8 +7,4 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 /// <typeparam name="TCue">The cues of the animation family.</typeparam>
 internal interface IEnemyProjectileCues<in TCue>
 {
-    /// <summary>Carries out <paramref name="cue"/>, published on the context's projectile.</summary>
-    /// <param name="context">The projectile, Samus and the camera of the pass running the animation.</param>
-    /// <param name="cue">The cue the animation published.</param>
-    void RunCue(EnemyProjectileCueContext context, TCue cue);
 }

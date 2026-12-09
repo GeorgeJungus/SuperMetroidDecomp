@@ -13,9 +13,6 @@ public readonly partial record struct SidehopperDrainStage
     /// <summary>How many steps into the drain the stage is, from none (untouched) through eight (drained).</summary>
     public int Stage { get; }
 
-    /// <summary>Before Baby Metroid feeds: the victim still hops.</summary>
-    public static SidehopperDrainStage Untouched { get; } = new(0);
-
     /// <summary>Baby Metroid has latched on to feed; the victim still shows the colours of Baby Metroid's room entry.</summary>
     public static SidehopperDrainStage LatchedOn { get; } = new(1);
 
@@ -25,9 +22,6 @@ public readonly partial record struct SidehopperDrainStage
     /// <summary>The stages that show a step of the drain's colours, in order: every stage from the one after latching on.</summary>
     internal static IReadOnlyList<SidehopperDrainStage> Shaded { get; } =
         [.. Enumerable.Range(LatchedOn.Stage + 1, Drained.Stage - LatchedOn.Stage).Select(stage => new SidehopperDrainStage(stage))];
-
-    /// <summary>Whether the victim is fully drained.</summary>
-    internal bool IsDrained => this == Drained;
 
     /// <summary>Whether the stage shows a step of the drain's colours rather than the colours of Baby Metroid's room entry.</summary>
     internal bool IsShaded => Stage > LatchedOn.Stage;

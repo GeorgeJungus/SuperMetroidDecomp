@@ -13,7 +13,7 @@ public static partial class IntroNarrationFile
     /// <summary>Last permitted text row in tile cells, inclusive: the lowest row a narration line may occupy.</summary>
     public const int LastTextRow = 16;
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static IntroNarrationPresentation Compile(IntroNarrationDocument document)
     {
         Ensure.NotNull(document);

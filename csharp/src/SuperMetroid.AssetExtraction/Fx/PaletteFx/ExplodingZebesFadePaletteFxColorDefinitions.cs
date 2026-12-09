@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class ExplodingZebesFadePaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes eight live BGR555 colors.</summary>
     internal const int ColorsPerFrame = 8;
 

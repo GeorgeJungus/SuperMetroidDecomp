@@ -16,7 +16,6 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// </summary>
 public static partial class SpcAudioAssetExtractor
 {
-
     /// <summary>Decodes the audio's import data from a user's cartridge, in memory.</summary>
     /// <param name="cartridge">The cartridge the upload streams are read from.</param>
     internal static ExtractedAudioAssets Decode(CartridgeImportAddressSpace cartridge)

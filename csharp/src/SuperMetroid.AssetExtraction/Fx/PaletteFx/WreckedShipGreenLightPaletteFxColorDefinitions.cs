@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class WreckedShipGreenLightPaletteFxColorDefinitions
 {
-
     /// <summary>Two BGR555 colors are presentation-owned by each record.</summary>
     internal const int ColorsPerFrame = 2;
 

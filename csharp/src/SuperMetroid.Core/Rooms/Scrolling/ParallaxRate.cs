@@ -33,14 +33,6 @@ public sealed partial record ParallaxRate
         return new(Ensure.BetweenInclusive(1, Whole - 1, scaled / denominator));
     }
 
-    /// <summary>
-    /// The background position that trails <paramref name="foregroundPosition"/> at this rate: the product truncated to a
-    /// whole pixel. A rate under the whole keeps the result within the foreground's coordinate range.
-    /// </summary>
-    /// <param name="foregroundPosition">The foreground's position on the axis, not negative.</param>
-    internal int Trail(int foregroundPosition) =>
-        checked((int)(checked((uint)foregroundPosition) * (uint)_twoHundredFiftySixths / Whole));
-
     /// <summary>The rate as a fraction in lowest terms.</summary>
     public override string ToString()
     {

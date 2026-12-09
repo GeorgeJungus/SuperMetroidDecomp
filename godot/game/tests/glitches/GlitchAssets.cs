@@ -107,6 +107,7 @@ public sealed class GlitchAssets : IDisposable
         _junctions.Clear();
         Directory.Delete(Path.Combine(Root, LayoutFolder), recursive: true);
         Directory.Delete(Path.Combine(Root, DataFolder), recursive: true);
+        File.Delete(Path.Combine(Root, PictureNames.File));
         Directory.Delete(Root);
     }
 

@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// </summary>
 public sealed partial record EndingObjectArtworkParts
 {
-
     /// <summary>The four 32-by-32-cell explosion maps, each keyed by the explosion picture it holds.</summary>
     public required IReadOnlyDictionary<EndingExplosionPicture, RoomBackgroundTilemapAtlas> Fragments { get; init; }
 

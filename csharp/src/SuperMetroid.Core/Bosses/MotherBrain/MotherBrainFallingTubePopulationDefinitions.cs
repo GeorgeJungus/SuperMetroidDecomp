@@ -8,7 +8,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </summary>
 internal static partial class MotherBrainFallingTubePopulationDefinitions
 {
-
     /// <summary>
     /// Where each piece is placed as it falls: the main tube at the room's centre, each outer piece 32 pixels and each inner
     /// piece 24 pixels to its side of the centre, every piece's picture ending on the same row, 215.

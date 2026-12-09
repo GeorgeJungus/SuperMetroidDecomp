@@ -20,11 +20,4 @@ public readonly partial record struct RoomTerrainBlock(RoomBlockAppearance Appea
 
     /// <summary>This block showing <paramref name="appearance"/>, colliding the same way.</summary>
     public RoomTerrainBlock WithAppearance(RoomBlockAppearance appearance) => this with { Appearance = appearance };
-
-    /// <summary>
-    /// The block a deactivated room object leaves behind: a block of a solid kind becomes a plain solid block, any other
-    /// becomes air, and the picture stays.
-    /// </summary>
-    public RoomTerrainBlock Deactivated() =>
-        WithCollision(Collision.IsSolidKind() ? RoomCollisionType.SolidBlock : RoomCollisionType.Air);
 }

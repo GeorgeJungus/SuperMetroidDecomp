@@ -85,7 +85,7 @@ internal sealed partial class AnimationPlayer<TSegment, TFrame, TEvent>
         Motion = AnimationMotion.Playing;
     }
 
-    /// <summary>Starts <paramref name="animation"/> again on its first frame, as <see cref="StartShowing"/> does.</summary>
+    /// <summary>Starts <paramref name="animation"/> again on its first frame.</summary>
     /// <returns>The first frame, which the animation now shows.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="firstFrameUpdates"/> is below one.</exception>
     /// <exception cref="InvalidOperationException">The animation raises an event or pauses before its first frame.</exception>

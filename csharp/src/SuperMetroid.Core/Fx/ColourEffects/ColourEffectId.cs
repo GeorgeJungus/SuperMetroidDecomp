@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
 /// The colour effects, named by what each shows. Each is defined by how it starts, its colours, the condition it watches
-/// and the animation it plays (<see cref="ColourEffectAnimations"/>); a running <see cref="RoomColourEffect"/> shows one.
+/// and the animation it plays (<see cref="ColourEffectAnimations"/>); a running <c>RoomColourEffect</c> shows one.
 /// Its values are arbitrary.
 /// </summary>
 public enum ColourEffectId

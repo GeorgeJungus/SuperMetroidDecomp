@@ -70,11 +70,6 @@ public sealed class UiChecks
             text.Step(sounds);
         Expect.True(text.IsDone);
         Expect.Equal(3, sounds.TakeAccepted().Count);
-
-        text.Type("again");
-        text.Finish();
-        Expect.True(text.IsDone);
-        Expect.Equal(5, text.VisibleCharacters);
         text.Free();
     }
 

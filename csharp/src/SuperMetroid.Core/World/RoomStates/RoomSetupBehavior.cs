@@ -63,7 +63,7 @@ public abstract partial class RoomSetupBehavior
 
     /// <summary>
     /// Holds an enemy-projectile place in the pre-Phantoon room for its first projectile updates
-    /// (<see cref="PrePhantoonRoomHeldProjectilePlace"/>).
+    /// (<c>PrePhantoonRoomHeldProjectilePlace</c>).
     /// </summary>
     public static RoomSetupBehavior HoldPrePhantoonProjectilePlace { get; } = new PrePhantoonProjectileSetup();
 
@@ -218,21 +218,4 @@ public abstract partial class RoomSetupBehavior
     private sealed partial class PrePhantoonProjectileSetup() : RoomSetupBehavior(nameof(HoldPrePhantoonProjectilePlace))
     {
     }
-
-    /// <summary>
-    /// Composes the Ceres haze a Ceres room's setup spawns: red once Ceres Ridley is dead, and shown at once in a room loaded
-    /// on its first view rather than through a door.
-    /// </summary>
-    private static void ComposeCeresHaze(RoomSetupComposition composition)
-    {
-        RoomScopeConstruction scope = Ensure.NotNull(composition).Scope;
-        scope.ComposeCeresHaze(
-            composition.System.HasDefeatedAnyOf(scope.Room.Area, DefeatedBosses.AreaBoss)
-                ? CeresHazeTint.AfterRidleyDies : CeresHazeTint.WhileRidleyLives,
-            immediateViewport: composition.DisplaysInitialViewport);
-    }
-
-    /// <summary>Clears the diagonal quake the previous room's main left, as the two escape setups that switch quakes do.</summary>
-    private static void ClearDiagonalQuake(RoomSetupEnemiesLoaded loaded) =>
-        loaded.EscapeQuake.Clear();
 }

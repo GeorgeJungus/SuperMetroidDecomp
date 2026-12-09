@@ -13,9 +13,6 @@ public static partial class ScreenGeometry
     /// <summary>The screen's height in pixels.</summary>
     public const int ScreenHeightPixels = 224;
 
-    /// <summary>The height of the gameplay HUD band across the top of the screen.</summary>
-    public const int GameplayHudHeightPixels = 32;
-
     /// <summary>Pixels on either axis of one background cell.</summary>
     public const int BackgroundCellSizePixels = 8;
 }

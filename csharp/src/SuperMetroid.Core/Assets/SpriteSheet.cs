@@ -7,6 +7,4 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed partial class SpriteSheet
 {
-    /// <summary>The sheet image.</summary>
-    public SpriteImage Image { get; }
 }

@@ -112,9 +112,6 @@ public sealed class GrappleSwing
     /// <summary>The whole angle step the line's angle lies in.</summary>
     public int WholeStep => _angle / Parts;
 
-    /// <summary>The line's length.</summary>
-    public int Length => _length;
-
     /// <summary>Whether the swing hangs still and exactly straight down, from which letting go drops her.</summary>
     public bool HangsStill => _turning == 0 && _angle == HalfTurn;
 

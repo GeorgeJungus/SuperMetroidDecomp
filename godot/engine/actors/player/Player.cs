@@ -1105,16 +1105,6 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     }
 
     /// <summary>
-    /// Plays one whole update with nothing between its two parts: <see cref="BeginUpdate"/>, then
-    /// <see cref="FinishUpdate"/>. A room plays the two parts itself, with its enemies between them.
-    /// </summary>
-    public void Step(GameInput input)
-    {
-        BeginUpdate(input);
-        FinishUpdate();
-    }
-
-    /// <summary>
     /// Begins an update the player does not play, as one a room's sequence holds them through: what their body reaches
     /// and meets is counted afresh, as on any update, for whatever moves them on it.
     /// </summary>
@@ -1925,9 +1915,6 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
 
     /// <summary>Makes the player unable to be hurt for <paramref name="updates"/> updates, as after a hit.</summary>
     public void BeInvincibleFor(int updates) => _invincible = Countdown.Of(updates);
-
-    /// <inheritdoc/>
-    public void ShowPosition() => EntityNode.Show(this, Position);
 
     /// <summary>The form named <paramref name="form"/> when the player has one of that name, and otherwise the upright form.</summary>
     public string FormOr(string form) => HasForm(form) ? form : Standing;

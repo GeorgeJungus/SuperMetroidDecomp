@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 /// </summary>
 public static partial class SnesAddressMath
 {
-
     /// <summary>
     /// Adds a byte displacement to the low sixteen bits while retaining the original bank.
     /// This models the native routines that increment a 16-bit pointer under a separately

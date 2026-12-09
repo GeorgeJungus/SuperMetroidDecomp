@@ -30,37 +30,6 @@ public readonly partial record struct NuclearWaffleSweepAngle : IComparable<Nucl
     /// <exception cref="ArgumentOutOfRangeException">The turned angle lies below zero.</exception>
     public NuclearWaffleSweepAngle TurnedBySteps(int steps) => new(FractionsOfStep + steps * FractionsPerStep);
 
-    /// <summary>
-    /// The angle turned <paramref name="steps"/> whole steps ahead along a sweep running <paramref name="direction"/>: on
-    /// toward larger angles for a forward sweep, back for a backward one, keeping its fraction (#2439).
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The turned angle lies below zero.</exception>
-    internal NuclearWaffleSweepAngle TurnedAhead(int steps, NuclearWaffleSweepDirection direction) => TurnedBySteps(steps * StepSign[direction]);
-
-    /// <summary>The sign a sweep running each way turns its steps by: on toward larger angles forward, back backward.</summary>
-    private static IdentityTable<NuclearWaffleSweepDirection, int> StepSign => field ??= new(new Dictionary<NuclearWaffleSweepDirection, int>
-    {
-        [NuclearWaffleSweepDirection.Forward] = 1,
-        [NuclearWaffleSweepDirection.Backward] = -1,
-    });
-
-    /// <summary>The angle turned one update's worth at <paramref name="speed"/>, its fraction carrying into its whole steps.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The turned angle lies below zero.</exception>
-    public static NuclearWaffleSweepAngle operator +(NuclearWaffleSweepAngle angle, AngularSpeed speed) =>
-        new(angle.FractionsOfStep + speed.FractionsOfStep);
-
-    /// <summary>Whether <paramref name="left"/> lies earlier along the sweep's count of steps than <paramref name="right"/>.</summary>
-    public static bool operator <(NuclearWaffleSweepAngle left, NuclearWaffleSweepAngle right) => left.CompareTo(right) < 0;
-
-    /// <summary>Whether <paramref name="left"/> lies later along the sweep's count of steps than <paramref name="right"/>.</summary>
-    public static bool operator >(NuclearWaffleSweepAngle left, NuclearWaffleSweepAngle right) => left.CompareTo(right) > 0;
-
-    /// <summary>Whether <paramref name="left"/> lies no later along the sweep's count of steps than <paramref name="right"/>.</summary>
-    public static bool operator <=(NuclearWaffleSweepAngle left, NuclearWaffleSweepAngle right) => left.CompareTo(right) <= 0;
-
-    /// <summary>Whether <paramref name="left"/> lies no earlier along the sweep's count of steps than <paramref name="right"/>.</summary>
-    public static bool operator >=(NuclearWaffleSweepAngle left, NuclearWaffleSweepAngle right) => left.CompareTo(right) >= 0;
-
     /// <inheritdoc />
     public int CompareTo(NuclearWaffleSweepAngle other) => FractionsOfStep.CompareTo(other.FractionsOfStep);
 

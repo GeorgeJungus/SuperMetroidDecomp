@@ -206,20 +206,6 @@ public sealed partial class RoomLevelData
         WriteBehavior(place, behavior);
     }
 
-    /// <summary>
-    /// The shared deactivating setup at one foreground block (#2502): a block of a solid kind becomes a plain solid block
-    /// and any other becomes air (<see cref="RoomTerrainBlock.Deactivated"/>). Only its collision kind changes: it keeps
-    /// its picture, what it shows, its behaviour and where it leads; the block must lie in the grid.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The block is outside the grid.</exception>
-    internal void Deactivate(Position16<RoomBlocks> block)
-    {
-        int place = GridPlace(block);
-        RoomTerrainBlock deactivated = terrain[place].Deactivated();
-        RequireItsReaction(deactivated.Collision, behaviors[place], nameof(block));
-        terrain[place] = deactivated;
-    }
-
     /// <summary>Returns the terrain and behaviour collision reads for one block of the grid.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The block is outside the grid.</exception>
     public RoomCollisionBlock GetCollisionBlock(Position16<RoomBlocks> block) =>

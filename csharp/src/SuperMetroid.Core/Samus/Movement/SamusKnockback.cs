@@ -8,11 +8,6 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// </summary>
 public abstract partial record SamusKnockback
 {
-    /// <summary>Closes the hierarchy to the cases declared here.</summary>
-    private SamusKnockback()
-    {
-    }
-
     /// <summary>No knockback is pending or moving her.</summary>
     public static SamusKnockback None { get; } = new NoKnockback();
 
@@ -24,7 +19,4 @@ public abstract partial record SamusKnockback
 
     /// <summary>No knockback is pending or moving her.</summary>
     public sealed partial record NoKnockback : SamusKnockback;
-
-    /// <summary>A knockback whose movement went back to her pose before her knockback hold ran out.</summary>
-    public sealed partial record HandedBack() : SamusKnockback;
 }

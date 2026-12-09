@@ -8,8 +8,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 /// <summary>Reads the installed escape-warning document into the messages the game types (#1502, #1712).</summary>
 public static partial class EscapeTypewriterPresentationFile
 {
-
-    /// <summary>Compiles a parsed document, as <see cref="Load"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static EscapeTypewriterPresentation Compile(EscapeTypewriterDocument document)
     {
         Ensure.NotNull(document);

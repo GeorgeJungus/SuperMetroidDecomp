@@ -16,14 +16,13 @@ namespace SuperMetroid.AssetExtraction.Installation;
 
 /// <summary>
 /// Installs the pre-coloured sprite sheets (#1392, #1635): for each sheet its frame manifest, which the sheet catalog names
-/// (#1693), its pictures held in the installation's picture store (<see cref="PictureStoreFiles"/>). A player edits the
-/// installed files in place.
+/// (#1693), and its pictures.
 /// </summary>
 public static partial class SpriteSheetFiles
 {
     /// <summary>
-    /// Composes every sheet as the installation holds it, in the sheets' own order: what the picture store writes
-    /// (<see cref="PictureStoreFiles"/>, #1635) and the Godot game's pictures are cut from.
+    /// Composes every sheet as the installation holds it, in the sheets' own order: what the Godot game's pictures
+    /// are cut from (#1635).
     /// </summary>
     /// <param name="cartridge">The cartridge's decoded parts, and the cartridge for frames no installed artwork holds and for the ending's colours (#1544).</param>
     internal static NamedInstalledSheet[] Compose(DecodedCartridge cartridge)

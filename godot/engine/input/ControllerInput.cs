@@ -27,9 +27,6 @@ public sealed class ControllerInput(Options options)
     /// <summary>The id of <paramref name="device"/>'s kind, which a layout is kept by.</summary>
     public static string IdOf(int device) => Godot.Input.GetJoyGuid(device);
 
-    /// <summary>Whether <paramref name="device"/>'s button <paramref name="button"/> is pressed: Godot's answer, through the device's layout where it has one.</summary>
-    public bool IsJoyButtonPressed(int device, int button) => Pad(device).IsPressed(button);
-
     /// <summary>Where <paramref name="device"/>'s axis <paramref name="axis"/> is: Godot's answer, through the device's layout where it has one.</summary>
     public float GetJoyAxis(int device, int axis) => Pad(device).Axis(axis);
 

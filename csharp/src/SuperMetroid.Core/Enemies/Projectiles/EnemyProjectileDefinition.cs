@@ -24,11 +24,4 @@ internal readonly partial record struct EnemyProjectileDefinition(
     /// <param name="depth">Whether the kind starts drawn in front of or behind Samus.</param>
     internal static EnemyProjectileDefinition Decorative(EnemyProjectilePropertyFlags properties, EnemyProjectileDepth depth) =>
         new(default, 0, properties, depth);
-
-    /// <summary>Whether the projectile's damage value affects Samus.</summary>
-    internal bool CanDamageSamus => !Properties.HasFlag(EnemyProjectilePropertyFlags.HarmlessToSamus);
-    /// <summary>Whether the projectile is retained after touching Samus.</summary>
-    internal bool PersistsOnSamusContact => Properties.HasFlag(EnemyProjectilePropertyFlags.PersistsOnContact);
-    /// <summary>Whether this projectile intercepts Samus's shots.</summary>
-    internal bool BlocksSamusProjectiles => Properties.HasFlag(EnemyProjectilePropertyFlags.BlocksShots);
 }

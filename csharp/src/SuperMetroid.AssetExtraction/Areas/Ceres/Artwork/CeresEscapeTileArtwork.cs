@@ -10,7 +10,6 @@ namespace SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
 /// </summary>
 public sealed partial class CeresEscapeTileArtwork
 {
-
     /// <summary>Validated, owned warning-text and door atlases, by the page each holds.</summary>
     private readonly Dictionary<TileSheetDefinition, RoomCharacterAtlas> pages;
 
