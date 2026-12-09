@@ -357,7 +357,7 @@ public sealed partial class EngineAssetWriter
                 emission[i] = new RgbaPixel(Dimmed(pixel.R, by), Dimmed(pixel.G, by), Dimmed(pixel.B, by), pixel.A);
             }
 
-            _tree.WritePicture(EngineAssetTree.EmissionPath(look), width, height, emission);
+            _tree.WriteMap(EngineAssetTree.EmissionPath(look), width, height, emission);
         }
     }
 }

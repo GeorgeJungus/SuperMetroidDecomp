@@ -1393,7 +1393,7 @@ internal sealed partial class EngineLayouts
         if (EngineRoomObjects.NamedBlockFrontPixels(_sheets, tileset, frame, across, down) is not { } pixels)
             return;
         string front = EngineAssetTree.FrontPath(path);
-        _tree.WritePicture(front, Block, Block, pixels);
+        _tree.WriteMap(front, Block, Block, pixels);
         if (EngineRoomObjects.NamedBlockFrontRegions(_sheets, tileset, frame, across, down) is { } regions)
             _tree.WriteRegionMap(front, Block, Block, regions);
     }

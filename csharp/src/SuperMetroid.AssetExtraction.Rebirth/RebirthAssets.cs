@@ -19,7 +19,11 @@ public static partial class RebirthAssets
     /// <param name="rom">The ROM file.</param>
     /// <param name="assets">The folder the game reads its assets from.</param>
     /// <param name="progress">Told how far the making has come, one report at a time, from whichever thread did the work.</param>
-    public static void Make(string rom, string assets, IProgress<RebirthAssetsProgress> progress)
+    /// <param name="refuseCopies">
+    /// Whether the making fails on a picture drawn twice, with an error naming both (#1635, #4749): true where the
+    /// extractor is worked on, false in the games, which make their assets on the player's machine and are spared the cost.
+    /// </param>
+    public static void Make(string rom, string assets, IProgress<RebirthAssetsProgress> progress, bool refuseCopies)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rom);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
@@ -30,7 +34,7 @@ public static partial class RebirthAssets
         var tally = new Tally(progress);
         try
         {
-            EngineAssetWriter.Write(rom, making, tally, tally.Wrote);
+            EngineAssetWriter.Write(rom, making, tally, tally.Wrote, refuseCopies);
             Remove(assets);
             Directory.Move(making, assets);
         }

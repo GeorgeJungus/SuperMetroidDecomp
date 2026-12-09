@@ -436,7 +436,7 @@ public sealed partial class EngineAssetWriter
             (int enemy, string picture) = pictures[index];
             RgbaPixel[] pixels = _tree.ReadPicture(picture, out Extent16<ImagePixels> size);
             // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
-            string regionMap = _tree.RegionMapOf(picture);
+            string regionMap = EngineAssetTree.RegionMapPath(picture);
             int[]? regions = _tree.Holds(regionMap) ? [.. _tree.ReadRegionMap(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)] : null;
             if (WriteEnemyGlow(GlowingEnemies[enemy], GlowingColours[enemy], picture, size, pixels, regions))
                 Volatile.Write(ref _enemyGlowed[enemy], true);
@@ -523,7 +523,7 @@ public sealed partial class EngineAssetWriter
         // wing; a frozen ripper).
         if (!glows)
             return false;
-        _tree.WritePicture(EngineAssetTree.MapPath(picture, map), size.X, size.Y, emission);
+        _tree.WriteMap(EngineAssetTree.MapPath(picture, map), size.X, size.Y, emission);
         return true;
     }
 }

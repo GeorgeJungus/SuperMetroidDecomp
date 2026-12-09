@@ -199,15 +199,21 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private AreaMapLook PauseMapLook()
     {
-        string Mark(VariaMapMark mark)
+        string Mark(VariaMapMark mark) => _pauseMarks.GetOrAdd(mark, _ => new Lazy<string>(() =>
         {
             string path = $"areas/marks/{EngineSheets.FileName(mark.ToString())}.png";
             _tree.WritePicture(path, VariaMap.TilePixels, VariaMap.TilePixels, VariaMap.PauseMarkPixels(mark));
             return path;
-        }
+        })).Value;
 
         return new AreaMapLook(tile => VariaMap.PausePixels(tile, explored: true), tile => VariaMap.PausePixels(tile, explored: false), null, Mark, VariaMap.PauseFillPixels);
     }
+
+    /// <summary>
+    /// The pictures of the item marks the pause screen's map and the saved game's both show (<see cref="PauseMapLook"/>),
+    /// each drawn once by whichever map first asks.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<VariaMapMark, Lazy<string>> _pauseMarks = new();
 
     /// <summary>
     /// How one of the maps draws an area: each of VARIA's tiles explored, not yet explored, and, where it shows it

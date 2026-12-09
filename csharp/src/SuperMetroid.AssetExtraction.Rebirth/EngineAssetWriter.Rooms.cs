@@ -180,19 +180,28 @@ public sealed partial class EngineAssetWriter
         _tree.WriteData(SkyBandsFile, new JsonObject { ["bands"] = bands, ["to"] = SuperMetroid.Core.Fx.ScrollingSkyBandDefinitions.EndRow });
     }
 
-    /// <summary>Writes the picture behind every room that has one of its own, once for each set of graphics it is coloured by.</summary>
+    /// <summary>
+    /// Writes the picture behind every room that has one of its own, once for each set of graphics it is coloured by:
+    /// drawn once however many rooms' states show it, and moved where a state's effect moves it.
+    /// </summary>
     private void WriteBackdrops()
     {
         WriteSkyBands();
+        var drawn = new Dictionary<string, (RgbaPixel[] Pixels, int Width, int Height)>(StringComparer.Ordinal);
         foreach ((RoomDefinition _, RoomStateSettings state) in EngineLayouts.States())
         {
             if (BackdropSheet(state) is not { } sheet)
                 continue;
-            (RgbaPixel[] pixels, int width, int height) = _sheets.FrameShown(RoomBlockFamily, sheet, RoomBackgroundImage.FrameName);
-            _tree.WritePicture(BackdropPath(state, state.Background!), width, height, pixels);
-            if (_sheets.HasRegions(RoomBlockFamily, sheet))
-                _tree.WriteRegionMap(BackdropPath(state, state.Background!), width, height, _sheets.FrameRegions(RoomBlockFamily, sheet, RoomBackgroundImage.FrameName));
-            WriteMovingBackdrop(state, sheet, pixels, width, height);
+            string path = BackdropPath(state, state.Background!);
+            if (!drawn.TryGetValue(path, out var still))
+            {
+                drawn[path] = still = _sheets.FrameShown(RoomBlockFamily, sheet, RoomBackgroundImage.FrameName);
+                _tree.WritePicture(path, still.Width, still.Height, still.Pixels);
+                if (_sheets.HasRegions(RoomBlockFamily, sheet))
+                    _tree.WriteRegionMap(path, still.Width, still.Height, _sheets.FrameRegions(RoomBlockFamily, sheet, RoomBackgroundImage.FrameName));
+            }
+
+            WriteMovingBackdrop(state, sheet, still.Pixels, still.Width, still.Height);
         }
     }
 

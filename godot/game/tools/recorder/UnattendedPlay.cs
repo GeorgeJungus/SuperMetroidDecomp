@@ -39,8 +39,7 @@ public abstract class UnattendedPlay : IRecordedPlay
         Options options = Options.Load(Path.Combine(_saves, "options.json"), definition.StandardBindings);
         // Recordings of the cartridge play as the cartridge does (#4375).
         Game.Settings.PlayerSettings.TasSync.Set(options.Settings, asCartridge);
-        Game.Settings.PlayerSettings.Lights.Set(options.Settings, look.Lights);
-        Game.Settings.PlayerSettings.Effects3D.Set(options.Settings, look.Effects3D);
+        look.Apply(options.Settings);
         options.AddMissingControls(definition.StandardControls);
         options.ApplyBindings(definition.AllActions);
 
