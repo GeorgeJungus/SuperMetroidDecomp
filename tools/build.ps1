@@ -1,7 +1,7 @@
 # The one sanctioned build entry point (tools/require-build-script.py refuses a direct `dotnet build`): builds once,
 # keeps the full output in a log and prints the errors once, each on one line.
 # Usage: pwsh -File tools/build.ps1 [project or solution] [extra dotnet build arguments...]
-param([string] $Target = 'csharp/SuperMetroid.Full.slnx', [Parameter(ValueFromRemainingArguments)] [string[]] $BuildArguments = @())
+param([string] $Target = 'csharp/SuperMetroid.slnx', [Parameter(ValueFromRemainingArguments)] [string[]] $BuildArguments = @())
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $log = Join-Path ([IO.Path]::GetTempPath()) "supermetroid-build-$PID.log"

@@ -1,6 +1,0 @@
-<Project>
-  <!-- Verifier-side check of the no-dialog process policy that WindowsConsole.projitems installs. -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)WindowsConsole.Verification/**/*.cs" LinkBase="TestSupport/WindowsConsole.Verification" />
-  </ItemGroup>
-</Project>

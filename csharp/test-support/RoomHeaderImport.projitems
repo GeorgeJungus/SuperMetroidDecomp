@@ -1,6 +1,0 @@
-<Project>
-  <!-- Retail room-header decoding from the cartridge, for verifiers that compare compiled rooms against it. -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)RoomHeaderImport/**/*.cs" LinkBase="TestSupport/RoomHeaderImport" />
-  </ItemGroup>
-</Project>

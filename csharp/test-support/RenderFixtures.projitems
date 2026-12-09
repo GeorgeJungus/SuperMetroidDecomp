@@ -1,5 +1,0 @@
-<Project>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)RenderFixtures/**/*.cs" LinkBase="TestSupport/RenderFixtures" />
-  </ItemGroup>
-</Project>
