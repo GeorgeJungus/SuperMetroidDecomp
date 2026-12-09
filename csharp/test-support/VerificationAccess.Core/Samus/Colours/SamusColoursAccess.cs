@@ -29,7 +29,7 @@ internal static class SamusColoursAccess
     internal static RgbColor[] InksUnder(PictureShading shading, SamusShadeSources sources)
     {
         Dictionary<string, SheetShade> shades = shadesBySources.GetValue(sources,
-            key => key.Shades().ToDictionary(shade => shade.Shade.Key, StringComparer.Ordinal));
+            key => key.Readings().Select(reading => reading.Shade).ToDictionary(shade => shade.Shade.Key, StringComparer.Ordinal));
         var inks = new RgbColor[SheetInks];
         foreach (PictureShade shade in shading.Shades)
             Lay(shades[shade.Key], inks);
