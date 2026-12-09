@@ -1738,7 +1738,9 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   data has. What makes her glow keeps its own place in its glow and shows the next colouring in its turn.
   The same file's `cartridge` section is for an imported sprite sheet (#4757): for every colouring, by the ink of
   her sheets it colours, its colour and, where the cartridge reads it as it is from one of her palettes, that
-  colour's address; and the body pictures stored already coloured, with the colourings they show. A sheet made for
+  colour's address; the body pictures stored already coloured, with the colourings they show, and the colouring
+  every other is stored in; and for every body picture the cartridge's pose and animation frames that draw it, by
+  which such a sheet names its images; and the pictures of the ball's roll its turned ball is made from. A sheet made for
   the cartridge rewrites those palettes from its own colours, and from these the game colours the sheet's pictures
   as the cartridge, so rewritten, would show them.
 - **What colours her is chosen once an update** (`Samus.StepColours`), after she has moved and just before she

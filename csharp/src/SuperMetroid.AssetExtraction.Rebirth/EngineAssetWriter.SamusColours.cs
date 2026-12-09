@@ -24,7 +24,10 @@ namespace SuperMetroid.AssetExtraction.Engine;
 ///   "shades": { "suit_power_0": { "samus/body": { "5a5a00": "734200" }, "samus/death": { "5a5a00": "734200" } } },
 ///   "cartridge": {
 ///     "shades": { "suit_varia_0": { "65": { "colour": "732100", "address": "9b9522" } } },
-///     "pictured": { "samus/body/crystal_flash_left_pose_glow_0.png": [ "crystal_flash_body_0", "crystal_flash_bubble_0" ] }
+///     "pictured": { "samus/body/crystal_flash_left_pose_glow_0.png": [ "crystal_flash_body_0", "crystal_flash_bubble_0" ] },
+///     "unpictured": "suit_power_0",
+///     "frames": { "samus/body/standing_right_pose_main_0.png": [ [ 1, 0 ] ] },
+///     "rolled": { "morph_ball_right": [ "samus/body/morph_ball_right_pose_ground_0.png" ] }
 ///   }
 /// }
 /// </code>
@@ -36,8 +39,10 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// it, as the cartridge so rewritten would show it (#4757). Its "shades" give every shade's colours as the cartridge
 /// holds them: by the ink of her sheets it colours (sixteen to a palette row, her suit's row starting at 64), the colour,
 /// and where the colour is read as it is from one of her palettes, the address of its word there. Its "pictured" names
-/// the body pictures stored already coloured, each with the shades whose colours it shows: such a sheet draws them in
-/// her suit's colours.
+/// the body pictures stored already coloured, each with the shades whose colours it shows, and its "unpictured" the
+/// shade every other body picture is stored in the colours of. Its "frames" give, for every body picture, each pose and animation frame of the cartridge's that
+/// draws it, by the cartridge's numbers: such a sheet names its images by those. Its "rolled" gives, for each of the
+/// morph ball's timelines of its roll, the body pictures, step by step, the turned ball is made from.
 /// </para>
 /// </remarks>
 public sealed partial class EngineAssetWriter
@@ -185,10 +190,25 @@ public sealed partial class EngineAssetWriter
                 throw new InvalidDataException($"Samus's body picture {picture} is pictured in two colourings.");
             pictured[picture] = names;
         }
+
+        // The cartridge's pose and animation frame of every body frame each picture shows.
+        var frames = new SortedDictionary<string, JsonArray>(StringComparer.Ordinal);
+        foreach ((string frame, (int pose, int animationFrame)) in SamusBodySheetComposer.CartridgeFrames(samus))
+        {
+            string picture = SamusPicture(frame);
+            if (picture.Length == 0)
+                continue;
+            if (!frames.TryGetValue(picture, out JsonArray? read))
+                frames.Add(picture, read = []);
+            read.Add(new JsonArray(pose, animationFrame));
+        }
         var cartridge = new JsonObject
         {
             ["shades"] = CartridgeShades(samus.Readings, shadeNamed),
             ["pictured"] = new JsonObject([.. pictured.Select(entry => KeyValuePair.Create(entry.Key, (JsonNode?)entry.Value))]),
+            ["unpictured"] = Shade(SamusShades.Suit(SamusSuit.Power)),
+            ["frames"] = new JsonObject([.. frames.Select(entry => KeyValuePair.Create(entry.Key, (JsonNode?)entry.Value))]),
+            ["rolled"] = BallRolledFrom(),
         };
         var glowsWritten = new JsonObject();
         foreach ((string name, JsonObject glow) in glows)
