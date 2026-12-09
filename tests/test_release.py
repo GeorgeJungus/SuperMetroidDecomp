@@ -178,11 +178,27 @@ class ReleaseTests(unittest.TestCase):
 
     def test_wrong_channel_cannot_receive_announcement(self):
         env = {"DISCORD_RELEASES_WEBHOOK_URL": "https://discord.com/api/webhooks/123/test-token",
-               "DISCORD_RELEASES_CHANNEL_ID": "456"}
+               "DISCORD_RELEASES_CHANNEL_ID": "456", "RELEASE_TAG": "v1.0.0"}
         with patch.dict(os.environ, env), patch.object(release, "webhook_request", return_value={"guild_id": release.GUILD_ID, "channel_id": "999"}) as request:
             with self.assertRaisesRegex(ValueError, "destination"):
                 release.notify()
             self.assertEqual(request.call_count, 1)
+
+    def test_test_releases_and_full_releases_go_to_their_own_channels(self):
+        env = {"DISCORD_RELEASES_WEBHOOK_URL": "https://discord.com/api/webhooks/1/full",
+               "DISCORD_RELEASES_CHANNEL_ID": "10",
+               "DISCORD_TEST_RELEASES_WEBHOOK_URL": "https://discord.com/api/webhooks/2/test",
+               "DISCORD_TEST_RELEASES_CHANNEL_ID": "20"}
+        with patch.dict(os.environ, env):
+            self.assertEqual(release.announcement_channel("v1.2.0"), ("https://discord.com/api/webhooks/1/full", "10"))
+            self.assertEqual(release.announcement_channel("v1.2.12-test.7"), ("https://discord.com/api/webhooks/2/test", "20"))
+
+    def test_test_release_without_its_channel_is_refused(self):
+        env = {"DISCORD_RELEASES_WEBHOOK_URL": "https://discord.com/api/webhooks/1/full", "DISCORD_RELEASES_CHANNEL_ID": "10",
+               "DISCORD_TEST_RELEASES_WEBHOOK_URL": "", "DISCORD_TEST_RELEASES_CHANNEL_ID": ""}
+        with patch.dict(os.environ, env):
+            with self.assertRaisesRegex(ValueError, "DISCORD_TEST_RELEASES_WEBHOOK_URL"):
+                release.announcement_channel("v1.2.12-test.7")
 
     def test_receipt_update_uses_rest_database_id(self):
         published = {"id": "RE_graphql_node", "databaseId": 123, "tagName": "v1.0.0", "body": "Before"}

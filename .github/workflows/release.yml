@@ -163,4 +163,6 @@ jobs:
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
           DISCORD_RELEASES_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASES_WEBHOOK_URL }}
           DISCORD_RELEASES_CHANNEL_ID: ${{ vars.DISCORD_RELEASES_CHANNEL_ID }}
+          DISCORD_TEST_RELEASES_WEBHOOK_URL: ${{ secrets.DISCORD_TEST_RELEASES_WEBHOOK_URL }}
+          DISCORD_TEST_RELEASES_CHANNEL_ID: ${{ vars.DISCORD_TEST_RELEASES_CHANNEL_ID }}
         run: python tools/release.py notify

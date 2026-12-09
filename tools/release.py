@@ -301,11 +301,21 @@ def notification_payload(tag, url):
             "allowed_mentions": {"parse": []}, "flags": 4}
 
 
-def notify():
-    url = os.environ.get("DISCORD_RELEASES_WEBHOOK_URL", "").strip()
-    channel = os.environ.get("DISCORD_RELEASES_CHANNEL_ID", "").strip()
+def announcement_channel(tag):
+    # A test release (a tag with a pre-release suffix, published as a GitHub pre-release) is announced in the test
+    # releases channel, a full release in the releases channel.
+    prefix = "DISCORD_TEST_RELEASES" if "-" in tag else "DISCORD_RELEASES"
+    url = os.environ.get(f"{prefix}_WEBHOOK_URL", "").strip()
+    channel = os.environ.get(f"{prefix}_CHANNEL_ID", "").strip()
     if not url or not channel:
-        raise ValueError("Configure DISCORD_RELEASES_WEBHOOK_URL secret and DISCORD_RELEASES_CHANNEL_ID variable. The GitHub release is already published.")
+        raise ValueError(f"Configure {prefix}_WEBHOOK_URL secret and {prefix}_CHANNEL_ID variable. The GitHub release is already published.")
+    return url, channel
+
+
+def notify():
+    tag = os.environ["RELEASE_TAG"]
+    version(tag)
+    url, channel = announcement_channel(tag)
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme != "https" or parsed.netloc != "discord.com" or parsed.query or parsed.fragment
             or not re.fullmatch(r"/api/webhooks/\d+/[A-Za-z0-9_-]+", parsed.path)):
@@ -313,7 +323,6 @@ def notify():
     info = webhook_request(url)
     if str(info.get("guild_id")) != GUILD_ID or str(info.get("channel_id")) != channel:
         raise ValueError("Release webhook destination does not match the configured server/channel.")
-    tag = os.environ["RELEASE_TAG"]
     release = release_info(tag)
     if not release or release["isDraft"]:
         raise ValueError("Only a published release can be announced.")
@@ -332,7 +341,7 @@ def notify():
         set_body(release, receipt_body(release["body"] or "", receipt))
         message = webhook_request(url + "?wait=true", "POST", payload)
     if str(message.get("channel_id")) != channel or not str(message.get("id", "")).isdigit():
-        raise ValueError("Discord response did not confirm delivery in the releases channel.")
+        raise ValueError("Discord response did not confirm delivery in the configured channel.")
     receipt.update(status="sent", message_id=str(message["id"]))
     set_body(release, receipt_body(release["body"] or "", receipt))
     print(f"Discord release announcement confirmed: message {message['id']}.")
