@@ -12,22 +12,23 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Frontend.Menus;
 using SuperMetroid.Core.Frontend;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
 /// <summary>
-/// Imports file-select page templates, dynamic slot-field artwork and menu actors.
-/// Save validation and copy/clear behavior are deliberately not asset data.
+/// Reads file select from the cartridge: its pages, the slot fields' pictures and the menu's actors. Save validation and
+/// copying and clearing are not pictures.
 /// </summary>
 public static partial class FileSelectPresentationExtractor
 {
-    /// <summary>Builds file-select page templates and imports dynamic slot artwork, borders, cursor frames, and helmet frames.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying native menu tilemaps, text patches, and spritemaps.</param>
-    /// <returns>The installed layout document, with its slot fields, pixel-space sprite anchors and frame durations, and the import-data artwork document, with its pages, field patches, digit and slot-letter cells and sprite compositions (#1638).</returns>
-    /// <remarks>Includes main, copy, and clear presentation variants without importing save contents, validation, or copy/clear control flow.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">Imported artwork escapes its page or fails presentation or spritemap validation.</exception>
-    public static FileSelectExtraction Extract(ISnesAddressSpace bus)
+    /// <summary>
+    /// The main, copy and clear pages and their backdrop, the slot fields' patches, digits and letters, the borders', cursor's
+    /// and helmets' compositions, and the slot fields, anchors and durations the game is given.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">Text escapes its page.</exception>
+    internal static FileSelectSourcePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var rawPatches = new Dictionary<int, RawPatch>();
@@ -71,114 +72,90 @@ public static partial class FileSelectPresentationExtractor
             return page;
         }
 
-        var pages = new Dictionary<string, MapPresentationCell[]>(StringComparer.Ordinal)
+        BackgroundTile[] background = Tiles(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.Background, MapSourceDefinitions.Menu.TilemapBytes));
+        var pages = new Dictionary<FileSelectPage, BackgroundTile[]>
         {
-            [FileSelectPresentationFormat.BackgroundPageName] = Cells(
-                RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.Background,
-                    MapSourceDefinitions.Menu.TilemapBytes)),
-            [FileSelectParts.PageName(FileSelectPage.MainWithData)] = Cells(mainWithData),
-            [FileSelectParts.PageName(FileSelectPage.MainEmpty)] = Cells(mainEmpty),
-            [FileSelectParts.PageName(FileSelectPage.CopySource)] = Cells(CopyPage(
+            [FileSelectPage.MainWithData] = Tiles(mainWithData),
+            [FileSelectPage.MainEmpty] = Tiles(mainEmpty),
+            [FileSelectPage.CopySource] = Tiles(CopyPage(
                 FileSelectTilemapSourceDefinitions.CopyWhichData, FileSelectNativeLayout.CopySourcePromptDestination)),
-            [FileSelectParts.PageName(FileSelectPage.CopyDestination)] = Cells(CopyPage(
+            [FileSelectPage.CopyDestination] = Tiles(CopyPage(
                 FileSelectTilemapSourceDefinitions.CopySamusToWhere, FileSelectNativeLayout.CopyDestinationPromptDestination)),
-            [FileSelectParts.PageName(FileSelectPage.CopyConfirm)] = Cells(CopyPage(
+            [FileSelectPage.CopyConfirm] = Tiles(CopyPage(
                 FileSelectTilemapSourceDefinitions.CopySamusToSamus,
                 FileSelectNativeLayout.CopyConfirmationPromptDestination, confirmation: true)),
-            [FileSelectParts.PageName(FileSelectPage.CopyCompleted)] = Cells(CopyPage(
+            [FileSelectPage.CopyCompleted] = Tiles(CopyPage(
                 FileSelectTilemapSourceDefinitions.CopySamusToSamus,
                 FileSelectNativeLayout.CopyConfirmationPromptDestination, confirmation: true,
                 completion: FileSelectTilemapSourceDefinitions.CopyCompleted)),
-            [FileSelectParts.PageName(FileSelectPage.ClearSelection)] = Cells(ClearPage(
+            [FileSelectPage.ClearSelection] = Tiles(ClearPage(
                 FileSelectTilemapSourceDefinitions.ClearWhichData, FileSelectNativeLayout.ClearPromptDestination)),
-            [FileSelectParts.PageName(FileSelectPage.ClearConfirm)] = Cells(ClearPage(
+            [FileSelectPage.ClearConfirm] = Tiles(ClearPage(
                 FileSelectTilemapSourceDefinitions.ClearSamus, FileSelectNativeLayout.ClearPromptDestination,
                 confirmation: true)),
-            [FileSelectParts.PageName(FileSelectPage.ClearCompleted)] = Cells(ClearPage(
+            [FileSelectPage.ClearCompleted] = Tiles(ClearPage(
                 FileSelectTilemapSourceDefinitions.ClearSamus, FileSelectNativeLayout.ClearPromptDestination,
                 confirmation: true, completed: true)),
         };
 
-        var patches = new Dictionary<string, FileSelectPatchDocument>(StringComparer.Ordinal)
+        var patches = new Dictionary<FileSelectPatch, FileSelectCompiledPatch>
         {
-            [FileSelectParts.PatchName(FileSelectPatch.Energy)] = Document(Patch(FileSelectTilemapSourceDefinitions.Energy)),
-            [FileSelectParts.PatchName(FileSelectPatch.NoData)] = Document(Patch(FileSelectTilemapSourceDefinitions.NoData)),
-            [FileSelectParts.PatchName(FileSelectPatch.TimeColon)] = Document(Patch(FileSelectTilemapSourceDefinitions.TimeColon)),
+            [FileSelectPatch.Energy] = Compiled(Patch(FileSelectTilemapSourceDefinitions.Energy)),
+            [FileSelectPatch.NoData] = Compiled(Patch(FileSelectTilemapSourceDefinitions.NoData)),
+            [FileSelectPatch.TimeColon] = Compiled(Patch(FileSelectTilemapSourceDefinitions.TimeColon)),
         };
-        var digits = Enumerable.Range(0, FileSelectPresentationDefinitions.DigitCount)
-            .Select(value => Cell(BackgroundTileWords.ToWord(FileSelectFieldTiles.Digit(value))))
-            .ToArray();
-        Dictionary<string, MapPresentationCell> letters = SaveSlots.All.ToDictionary(slot => SaveSlotKeys.Installed.Of(slot),
-            slot => Cell(BackgroundTileWords.ToWord(FileSelectFieldTiles.SlotLetter(slot))), StringComparer.Ordinal);
-
-        var sprites = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal)
+        BackgroundTile[] digits = [.. Enumerable.Range(0, FileSelectPresentationDefinitions.DigitCount).Select(FileSelectFieldTiles.Digit)];
+        Dictionary<SaveSlot, BackgroundTile> letters = SaveSlots.All.ToDictionary(slot => slot, FileSelectFieldTiles.SlotLetter);
+        var borderSprites = new Dictionary<FileSelectBorder, SpriteComposition>
         {
-            [FileSelectParts.BorderSpriteName(FileSelectBorder.Main)] =
-                MenuSpriteExtractor.Read(bus, FileSelectNativeLayout.NormalBorderSpritemap),
-            [FileSelectParts.BorderSpriteName(FileSelectBorder.Copy)] =
-                MenuSpriteExtractor.Read(bus, FileSelectNativeLayout.CopyBorderSpritemap),
-            [FileSelectParts.BorderSpriteName(FileSelectBorder.Clear)] =
-                MenuSpriteExtractor.Read(bus, FileSelectNativeLayout.ClearBorderSpritemap),
+            [FileSelectBorder.Main] = Sprite(FileSelectNativeLayout.NormalBorderSpritemap, FileSelectParts.BorderSpriteName(FileSelectBorder.Main)),
+            [FileSelectBorder.Copy] = Sprite(FileSelectNativeLayout.CopyBorderSpritemap, FileSelectParts.BorderSpriteName(FileSelectBorder.Copy)),
+            [FileSelectBorder.Clear] = Sprite(FileSelectNativeLayout.ClearBorderSpritemap, FileSelectParts.BorderSpriteName(FileSelectBorder.Clear)),
         };
-        foreach (MenuMissileFrame frame in MenuMissileAnimationDefinitions.Roll)
-            sprites.Add(MenuMissileFrames.Name(frame),
-                MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)));
-        foreach (FileSelectHelmetFrame frame in FileSelectHelmetAnimation.Turn)
-            sprites.Add(FileSelectParts.HelmetSpriteName(frame),
-                MenuSpriteExtractor.Read(bus, FileSelectHelmetSpritemaps.SpritemapId(frame)));
-
-        var artwork = new FileSelectArtworkDocument
+        Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites = MenuMissileAnimationDefinitions.Roll.ToDictionary(frame => frame,
+            frame => Sprite(MenuMissileSpritemaps.SpritemapId(frame), MenuMissileFrames.Name(frame)));
+        Dictionary<FileSelectHelmetFrame, SpriteComposition> helmetSprites = FileSelectHelmetAnimation.Turn.ToDictionary(frame => frame,
+            frame => Sprite(FileSelectHelmetSpritemaps.SpritemapId(frame), FileSelectParts.HelmetSpriteName(frame)));
+        var placements = new FileSelectPlacements
         {
-            Version = FileSelectPresentationFormat.ArtworkVersion,
-            Pages = pages,
-            Patches = patches,
-            Digits = digits,
-            SlotLetters = letters,
-            Sprites = sprites,
-            ObjectPalette = MenuRenderDefinitions.ObjectPalette,
-        };
-        var layout = new FileSelectLayoutDocument
-        {
-            Version = FileSelectPresentationFormat.Version,
             // The native layout places the slots' fields one under another, in the slots' order.
-            MainSlots = SaveSlots.All.Select((slot, place) => KeyValuePair.Create(SaveSlotKeys.Installed.Of(slot),
+            MainSlots = SaveSlots.All.Select((slot, place) => KeyValuePair.Create(slot,
                 Slot(FileSelectNativeLayout.MainSlotDestination(place, FileSelectSlotField.Energy),
-                    FileSelectNativeLayout.MainSlotDestination(place, FileSelectSlotField.TimeValue)))).ToDictionary(StringComparer.Ordinal),
-            DataSlots = SaveSlots.All.Select((slot, place) => KeyValuePair.Create(SaveSlotKeys.Installed.Of(slot),
+                    FileSelectNativeLayout.MainSlotDestination(place, FileSelectSlotField.TimeValue)))).ToDictionary(),
+            DataSlots = SaveSlots.All.Select((slot, place) => KeyValuePair.Create(slot,
                 Slot(FileSelectNativeLayout.DataSlotDestination(place, FileSelectSlotField.Energy),
-                    FileSelectNativeLayout.DataSlotDestination(place, FileSelectSlotField.TimeValue)))).ToDictionary(StringComparer.Ordinal),
-            BorderAnchors = new(StringComparer.Ordinal)
+                    FileSelectNativeLayout.DataSlotDestination(place, FileSelectSlotField.TimeValue)))).ToDictionary(),
+            BorderAnchors = new Dictionary<FileSelectBorder, Offset16<ScreenPixels>>
             {
-                [FileSelectPresentationFormat.BorderName(FileSelectBorder.Main)] = FileSelectNativeLayout.NormalBorderAnchor,
-                [FileSelectPresentationFormat.BorderName(FileSelectBorder.Copy)] = FileSelectNativeLayout.CopyBorderAnchor,
-                [FileSelectPresentationFormat.BorderName(FileSelectBorder.Clear)] = FileSelectNativeLayout.ClearBorderAnchor,
+                [FileSelectBorder.Main] = FileSelectNativeLayout.NormalBorderAnchor,
+                [FileSelectBorder.Copy] = FileSelectNativeLayout.CopyBorderAnchor,
+                [FileSelectBorder.Clear] = FileSelectNativeLayout.ClearBorderAnchor,
             },
-            MainCursorAnchors = FileSelectItemRows.MainWithData.ToDictionary(row => FileSelectItemKeys.Installed.Of(row),
-                row => new Offset16<ScreenPixels>(FileSelectCursorPositions.MainCursorX, FileSelectCursorPositions.MainSelectionY(row)), StringComparer.Ordinal),
-            DataCursorAnchors = FileSelectItemRows.Data.ToDictionary(row => FileSelectItemKeys.Installed.Of(row),
-                row => new Offset16<ScreenPixels>(FileSelectCursorPositions.DataCursorX, FileSelectCursorPositions.DataSelectionY(row)), StringComparer.Ordinal),
-            ConfirmationCursorAnchors = new(StringComparer.Ordinal)
+            MainCursorAnchors = FileSelectItemRows.MainWithData.ToDictionary(row => row,
+                row => new Offset16<ScreenPixels>(FileSelectCursorPositions.MainCursorX, FileSelectCursorPositions.MainSelectionY(row))),
+            DataCursorAnchors = FileSelectItemRows.Data.ToDictionary(row => row,
+                row => new Offset16<ScreenPixels>(FileSelectCursorPositions.DataCursorX, FileSelectCursorPositions.DataSelectionY(row))),
+            ConfirmationCursorAnchors = new Dictionary<YesNoChoice, Offset16<ScreenPixels>>
             {
-                [YesNoChoiceKeys.Installed.Of(YesNoChoice.Yes)] = FileSelectCursorPositions.ConfirmationYesAnchor,
-                [YesNoChoiceKeys.Installed.Of(YesNoChoice.No)] = FileSelectCursorPositions.ConfirmationNoAnchor,
+                [YesNoChoice.Yes] = FileSelectCursorPositions.ConfirmationYesAnchor,
+                [YesNoChoice.No] = FileSelectCursorPositions.ConfirmationNoAnchor,
             },
-            HelmetAnchors = FileSelectCursorPositions.Slots.ToDictionary(slot => SaveSlotKeys.Installed.Of(slot),
-                slot => new Offset16<ScreenPixels>(FileSelectCursorPositions.HelmetX, FileSelectCursorPositions.HelmetY(slot)), StringComparer.Ordinal),
-            DynamicAnchors = new(StringComparer.Ordinal)
+            HelmetAnchors = FileSelectCursorPositions.Slots.ToDictionary(slot => slot,
+                slot => new Offset16<ScreenPixels>(FileSelectCursorPositions.HelmetX, FileSelectCursorPositions.HelmetY(slot))),
+            DynamicAnchors = new Dictionary<FileSelectAnchor, Position16<PlanePixels>>
             {
-                [FileSelectPresentationFormat.AnchorName(FileSelectAnchor.CopyDestinationSource)] =
-                    Shown(FileSelectNativeLayout.CopyDestinationSourceLetterDestination),
-                [FileSelectPresentationFormat.AnchorName(FileSelectAnchor.CopyConfirmSource)] =
-                    Shown(FileSelectNativeLayout.CopyConfirmationSourceLetterDestination),
-                [FileSelectPresentationFormat.AnchorName(FileSelectAnchor.CopyConfirmDestination)] =
-                    Shown(FileSelectNativeLayout.CopyConfirmationDestinationLetterDestination),
-                [FileSelectPresentationFormat.AnchorName(FileSelectAnchor.ClearConfirmSource)] =
-                    Shown(FileSelectNativeLayout.ClearConfirmationSourceLetterDestination),
+                [FileSelectAnchor.CopyDestinationSource] = Shown(FileSelectNativeLayout.CopyDestinationSourceLetterDestination),
+                [FileSelectAnchor.CopyConfirmSource] = Shown(FileSelectNativeLayout.CopyConfirmationSourceLetterDestination),
+                [FileSelectAnchor.CopyConfirmDestination] = Shown(FileSelectNativeLayout.CopyConfirmationDestinationLetterDestination),
+                [FileSelectAnchor.ClearConfirmSource] = Shown(FileSelectNativeLayout.ClearConfirmationSourceLetterDestination),
             },
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
             HelmetFrameDuration = MenuAnimationTimings.HelmetFrameDuration(bus),
         };
-        return new FileSelectExtraction(layout, artwork);
+        return new FileSelectSourcePresentation(new FileSelectPresentation(placements), MenuRenderDefinitions.ObjectPalette, pages, background, patches,
+            digits, letters, borderSprites, cursorSprites, helmetSprites);
+
+        SpriteComposition Sprite(int spritemap, string name) => MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, spritemap), $"file-select {name}");
 
         // Overlay the title, three slot labels/time fields, Exit, and copy/clear commands only for occupied menus.
         void AddMainStatic(ushort[] page, bool includeDataCommands)
@@ -278,40 +255,30 @@ public static partial class FileSelectPresentationExtractor
         TimeValueAnchor = Shown(timeOffset),
     };
 
-    /// <summary>Converts a decoded text patch to editable tile cells and relative coordinates.</summary>
-    private static FileSelectPatchDocument Document(RawPatch patch) => new()
-    {
-        Cells = patch.Cells.Select(cell => new FileSelectPatchCellDocument
-        {
-            X = cell.Offset.X,
-            Y = cell.Offset.Y,
-            Cell = Cell(cell.Word.Raw),
-        }).ToArray(),
-    };
+    /// <summary>A decoded text patch's tiles, each where it lies from the patch's anchor.</summary>
+    private static FileSelectCompiledPatch Compiled(RawPatch patch) =>
+        new([.. patch.Cells.Select(cell => new FileSelectCompiledPatchCell(cell.Offset, BackgroundTileWords.ToTile(cell.Word.Raw)))]);
 
-    /// <summary>Reads complete little-endian tile words from a native page before converting their visual fields.</summary>
-    private static MapPresentationCell[] Cells(ReadOnlySpan<byte> bytes)
+    /// <summary>The tiles of a page's little-endian tilemap words.</summary>
+    private static BackgroundTile[] Tiles(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length % sizeof(ushort) != 0)
             throw new InvalidDataException("File-select page contains a partial word.");
         var words = new ushort[bytes.Length / sizeof(ushort)];
         for (int index = 0; index < words.Length; index++)
             words[index] = unchecked(LittleEndianBytes.Word(bytes[index * 2], bytes[index * 2 + 1]));
-        return Cells(words);
+        return Tiles(words);
     }
 
-    /// <summary>Converts native tilemap words into editable file-select cell descriptors in row-major order.</summary>
-    private static MapPresentationCell[] Cells(ReadOnlySpan<ushort> words)
+    /// <summary>The tiles of a page's tilemap words, in row-major order.</summary>
+    private static BackgroundTile[] Tiles(ReadOnlySpan<ushort> words)
     {
-        var cells = new MapPresentationCell[words.Length];
-        for (int index = 0; index < cells.Length; index++)
-            cells[index] = Cell(words[index]);
-        return cells;
+        var tiles = new BackgroundTile[words.Length];
+        for (int index = 0; index < tiles.Length; index++)
+            tiles[index] = BackgroundTileWords.ToTile(words[index]);
+        return tiles;
     }
 
-    /// <summary>Splits one SNES BG tile word into atlas position, palette, priority, and flip fields.</summary>
-    private static MapPresentationCell Cell(int raw) =>
-        MapPresentationCell.Of(BackgroundTileWords.ToTile(checked((ushort)raw)), FileSelectPresentationFormat.CharacterColumns);
 
     /// <summary>Maps a tilemap byte offset to column and row within the file-select page width.</summary>
     private static Position16<CharacterCells> Point(int byteOffset)

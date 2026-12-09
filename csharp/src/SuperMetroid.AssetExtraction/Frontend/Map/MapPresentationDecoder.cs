@@ -84,7 +84,7 @@ internal static partial class MapPresentationDecoder
             MotherBrainRainbowPaletteExtractor.Decode(bus),
             documents.HighlightColours);
         var imported = new ImportPresentationDocuments(
-            FileSelectSourcePresentation.Compile(documents.FileSelect.Layout, documents.FileSelect.Artwork),
+            FileSelectPresentationExtractor.Decode(bus),
             new PauseScreenArtwork(
                 PauseBackdropExtractor.Decode(bus),
                 PauseWireframeExtractor.Decode(bus),
@@ -130,7 +130,7 @@ internal static partial class MapPresentationDecoder
             GameplayHud = GameplayHudPresentationExtractor.Decode(bus).Presentation,
             GameOver = GameOverPresentationExtractor.Decode(bus).Presentation,
             GameOptions = GameOptionsPresentationExtractor.Decode(bus).Presentation,
-            FileSelect = FileSelectSourcePresentation.CompileLayout(documents.FileSelect.Layout),
+            FileSelect = FileSelectPresentationExtractor.Decode(bus).Presentation,
             EscapeTypewriter = EscapeTypewriterPresentationFile.Compile(documents.EscapeTypewriter),
             IntroNarration = IntroNarrationFile.Compile(documents.IntroNarration),
             EndingText = EndingTextPresentation.CompileTypewriter(documents.EndingTypewriter),

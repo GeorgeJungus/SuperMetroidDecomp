@@ -33,6 +33,12 @@ public sealed partial class FileSelectPresentation
         _ => throw new ArgumentOutOfRangeException(nameof(page), page, "Undefined file-select page."),
     }, slot);
 
+    /// <summary>The origin of <paramref name="border"/>'s bordered heading.</summary>
+    internal Offset16<ScreenPixels> BorderPosition(FileSelectBorder border) => Ensure.Listed(placements.BorderAnchors, border);
+
+    /// <summary>The origin of <paramref name="slot"/>'s helmet.</summary>
+    internal Offset16<ScreenPixels> HelmetPosition(SaveSlot slot) => Ensure.Listed(placements.HelmetAnchors, slot);
+
     /// <summary>The page pixel a copy or clear prompt's slot letter is shown at.</summary>
     internal Position16<PlanePixels> DynamicAnchor(FileSelectAnchor anchor) => placements.DynamicAnchors[anchor];
 

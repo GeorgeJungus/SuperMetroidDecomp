@@ -55,9 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The file-select screen's layout and artwork.</summary>
-    internal required FileSelectExtraction FileSelect { get; init; }
-
     /// <summary>The escape warnings' typewriter programs.</summary>
     internal required EscapeTypewriterDocument EscapeTypewriter { get; init; }
 
@@ -106,7 +103,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            FileSelect = FileSelectPresentationExtractor.Extract(bus),
             EscapeTypewriter = EscapeTypewriterExtractor.Document(bus),
             IntroNarration = IntroNarrationExtractor.Document(bus),
             EndingText = endingText,
