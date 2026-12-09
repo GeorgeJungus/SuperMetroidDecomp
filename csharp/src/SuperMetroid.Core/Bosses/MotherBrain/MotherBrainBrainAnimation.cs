@@ -17,7 +17,6 @@ public sealed partial class MotherBrainBrainAnimation
     /// <summary>The brain animation's clock: how long the picture shown holds before the animation steps on.</summary>
     internal EnemyAnimationClock Clock { get; } = new();
 
-
     /// <summary>
     /// Starts <paramref name="animation"/>: one that opens with a picture shows it at once, the start counting as its first
     /// update; one that opens with a cue shows the picture after the cue, and plays the cue and that picture at her brain's
@@ -33,22 +32,6 @@ public sealed partial class MotherBrainBrainAnimation
             Playback = Step(started, cue => throw new InvalidOperationException($"Mother Brain's brain animation raised {cue} before its opening picture."));
         else
             Clock.StepOnNextUpdate();
-    }
-
-    /// <summary>
-    /// Runs the brain animation at her brain's draw and returns the picture it shows, or null while her brain is not live:
-    /// the picture shown holds for its updates, then the animation plays on to its next picture, carrying out each cue it
-    /// passes in <paramref name="react"/>. With time frozen it only reads the picture shown.
-    /// </summary>
-    internal EnemyFrameId? AdvanceAtDraw(bool timeIsFrozen, Func<MotherBrainHeadCue, AnimationContinuation<MotherBrainHeadSegment>?> react)
-    {
-        if (Playback is not { } playback)
-            return null;
-        if (!MotherBrainBrainCadence.StepsAtDraw(timeIsFrozen) || !Clock.Expire())
-            return playback.Shown;
-        MotherBrainBrainPlayback stepped = Step(playback, react);
-        Playback = stepped;
-        return stepped.Shown;
     }
 
     /// <summary>
@@ -76,5 +59,4 @@ public sealed partial class MotherBrainBrainAnimation
                 throw new InvalidOperationException($"Mother Brain's brain animations have no {shown} beat.");
         }
     }
-
 }

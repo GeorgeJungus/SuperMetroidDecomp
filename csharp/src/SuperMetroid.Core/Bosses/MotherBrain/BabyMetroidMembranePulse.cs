@@ -12,9 +12,6 @@ public readonly partial record struct BabyMetroidMembranePulse
     /// <summary>The phase's place in the cycle, from zero: the step of its installed shade.</summary>
     public int Step { get; }
 
-    /// <summary>The cycle's first phase.</summary>
-    public static BabyMetroidMembranePulse First { get; } = new(0);
-
     /// <summary>The phases of the pulse.</summary>
     private const int PulsePhases = 8;
 

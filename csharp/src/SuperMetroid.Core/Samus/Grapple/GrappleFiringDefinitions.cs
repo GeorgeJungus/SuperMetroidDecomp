@@ -11,23 +11,6 @@ internal static partial class GrappleFiringDefinitions
     internal static readonly SignedEightEight DiagonalSpeed = SignedEightEight.FromPixelFraction(543, 64);
 
     /// <summary>
-    /// Each firing direction's launch velocity and angle (#2280): the axis and diagonal speeds, the sine scaled by twelve
-    /// before rounding, never a rounded circle. The angle is a half turn for up and turns on an eighth of a turn for each
-    /// eighth of the compass clockwise; both upward and both downward directions share their velocity and angle.
-    /// </summary>
-    internal static readonly SamusProjectileDirectionMap<GrappleLaunchDefinition> Launches = new(
-        UpFacingRight: new(new(SignedEightEight.Zero, -CardinalSpeed), RotationAngle.HalfTurn),
-        UpRight: new(new(DiagonalSpeed, -DiagonalSpeed), RotationAngle.HalfTurn + RotationAngle.EighthTurn),
-        Right: new(new(CardinalSpeed, SignedEightEight.Zero), RotationAngle.ThreeQuarterTurn),
-        DownRight: new(new(DiagonalSpeed, DiagonalSpeed), RotationAngle.ThreeQuarterTurn + RotationAngle.EighthTurn),
-        DownFacingRight: new(new(SignedEightEight.Zero, CardinalSpeed), RotationAngle.Zero),
-        DownFacingLeft: new(new(SignedEightEight.Zero, CardinalSpeed), RotationAngle.Zero),
-        DownLeft: new(new(-DiagonalSpeed, DiagonalSpeed), RotationAngle.EighthTurn),
-        Left: new(new(-CardinalSpeed, SignedEightEight.Zero), RotationAngle.QuarterTurn),
-        UpLeft: new(new(-DiagonalSpeed, -DiagonalSpeed), RotationAngle.QuarterTurn + RotationAngle.EighthTurn),
-        UpFacingLeft: new(new(SignedEightEight.Zero, -CardinalSpeed), RotationAngle.HalfTurn));
-
-    /// <summary>
     /// Where the beam leaves Samus's hand for each firing direction while she is not running (#2280): up and down facings
     /// stay distinct, and straight down sits three pixels right facing right but four left facing left.
     /// </summary>

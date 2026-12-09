@@ -30,18 +30,6 @@ public static partial class ShinesparkDefinitions
     /// <summary>How long the crash's echoes stay on Samus once its orbit has drawn in, in updates.</summary>
     public const int CrashHoldFrames = 30;
 
-    /// <summary>How far the crash's orbiting copies move out from or in to Samus on each update, in pixels.</summary>
-    public const int CrashRadiusStep = 4;
-
-    /// <summary>
-    /// The radius from which the crash's next expansion starts the orbit: the copies orbit at
-    /// <see cref="CrashRadiusStep"/> pixels beyond it.
-    /// </summary>
-    public const int CrashOrbitStartRadius = 12;
-
-    /// <summary>How far the crash's orbiting copies turn on each orbiting update: four steps.</summary>
-    public static readonly RotationAngle CrashOrbitTurn = RotationAngle.FromSteps(4);
-
     /// <summary>The run speed the windup gives Samus, which the launch carries: eight pixels an update.</summary>
     public static readonly UnsignedSixteenSixteen WindupRunSpeed = UnsignedSixteenSixteen.FromWholePixels(8);
 
@@ -54,24 +42,6 @@ public static partial class ShinesparkDefinitions
     /// </summary>
     public static readonly UnsignedSixteenSixteen MostRiseStep = UnsignedSixteenSixteen.FromWholePixels(14);
 
-    /// <summary>
-    /// The most a rising spark's move, outside forces included, carries Samus up toward terrain and enemies in an update:
-    /// fifteen whole pixels, its fraction kept.
-    /// </summary>
-    public static readonly SignedSixteenSixteen MostRiseCollisionStep = SignedSixteenSixteen.FromWholePixels(15);
-
-    /// <summary>The farthest, in pixels, the previous horizontal position may lag behind Samus after a spark's horizontal move.</summary>
-    public const int MostPreviousXLag = 15;
-
-    /// <summary>The farthest, in pixels, the previous vertical position may lie below Samus after a spark's vertical move.</summary>
-    public const int MostPreviousYLag = 14;
-
     /// <summary>The hurt-flash count a moving spark holds, past the flash's colours and its damage sound.</summary>
     public const int MovingSparkHurtFlashCount = 8;
-
-    /// <summary>Pixels a released crash echo's radius grows by on each update.</summary>
-    public const int EchoRadiusStep = 8;
-
-    /// <summary>How far right of or below the camera's corner a released echo may lie, in pixels, before it leaves the screen.</summary>
-    public const int EchoScreenReach = 256;
 }

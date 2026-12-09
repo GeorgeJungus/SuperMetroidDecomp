@@ -3,7 +3,7 @@
 /// <summary>What a cue of the Chozo statue's animations does: start awaiting Samus at its hand, play its footstep or grab sound, release Samus, lower the acid, or give Samus her controls back.</summary>
 internal enum ChozoStatueCueKind
 {
-    /// <summary>The statue starts awaiting Samus at its hand (<see cref="ChozoStatueState.AwaitHand"/>).</summary>
+    /// <summary>The statue starts awaiting Samus at its hand (<c>ChozoStatueState.AwaitHand</c>).</summary>
     AwaitHand,
     /// <summary>Plays the footstep sound.</summary>
     PlayFootstepSound,

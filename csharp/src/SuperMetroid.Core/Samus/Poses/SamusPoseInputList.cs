@@ -305,12 +305,6 @@ internal sealed partial class SamusPoseInputList
     internal static SamusPoseInputList MoonwalkTurnToSpinJumpAimDownRight { get; } = new(nameof(MoonwalkTurnToSpinJumpAimDownRight),
         (held, newlyPressed) => SamusPoseInputRules.MatchMoonwalkTurnToSpinJumpAimedRight(SamusPoseId.MoonwalkTurnToSpinJumpAimDownRightPose, held, newlyPressed));
 
-    /// <summary>Selects the first satisfied input chord of the list, in the order the list authors them.</summary>
-    /// <param name="held">The held actions the chords read.</param>
-    /// <param name="newlyPressed">The newly pressed actions the chords read.</param>
-    internal SamusPoseInputMatch Match(GameplayAction held, GameplayAction newlyPressed) => _match(held, newlyPressed);
-
-
     /// <summary>Names the list.</summary>
     public override string ToString() => _name;
 }

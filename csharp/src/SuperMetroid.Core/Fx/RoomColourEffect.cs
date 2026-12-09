@@ -58,19 +58,6 @@ internal sealed partial class RoomColourEffect
     private ColourEffectCondition Condition { get; }
 
     /// <summary>
-    /// The condition the effect checks at the start of its turn: its condition from the update after it shows its first
-    /// frame, as the game set the watch up with the effect's first step; <see cref="ColourEffectCondition.WatchesNothing"/>
-    /// before.
-    /// </summary>
-    internal ColourEffectCondition WatchedCondition => Frame is null ? ColourEffectCondition.WatchesNothing.Instance : Condition;
-
-    /// <summary>Whether the effect animates its colours now: it is running and has shown its first frame in them.</summary>
-    internal bool AnimatesColours => !Ended && Frame is not null;
-
-    /// <summary>The animation the effect plays: that of the effect whose frames it shows.</summary>
-    internal Animation<ColourEffectSegment> Animation => play.Playback.Animation;
-
-    /// <summary>
     /// The frame the effect shows now (#1597, #1598): the last its animation reached, held for that frame's duration and
     /// until its next one; none before its first.
     /// </summary>
@@ -81,58 +68,4 @@ internal sealed partial class RoomColourEffect
 
     /// <summary>Whether the effect has ended, settled or not; its system drops it from the turns at the end of the update.</summary>
     internal bool Ended => progress is not RoomColourEffectProgress.Running;
-
-    /// <summary>
-    /// Whether the effect ended by playing its animation to the end (#1597): it has settled on its final frame, which it
-    /// keeps showing as the look its animation finishes on. An effect its condition ends has not settled and shows nothing.
-    /// </summary>
-    internal bool Settled => progress is RoomColourEffectProgress.Settled;
-
-    /// <summary>
-    /// Ends the effect: it takes no further part in this update or any later one, and shows nothing; an effect that has
-    /// settled stays settled.
-    /// </summary>
-    internal void End()
-    {
-        if (progress is RoomColourEffectProgress.Running)
-            progress = RoomColourEffectProgress.Ended;
-    }
-
-    /// <summary>
-    /// Restarts the effect showing the frames of <paramref name="framesOf"/>, playing its animation from
-    /// <paramref name="place"/>, due on this turn.
-    /// </summary>
-    internal void Restart(ColourEffectId framesOf, AnimationPlace place)
-    {
-        FramesOf = framesOf;
-        play.StartAt(ColourEffectAnimations.Definition(framesOf).Frames.Played, place);
-    }
-
-    /// <summary>
-    /// Restarts the effect's animation from its first phase, due on this turn: the landing site's lightning starts its calm
-    /// over (<see cref="ColourEffectCondition.RestartsWhileSamusIsHigh"/>). The game's restart sends the lightning back to
-    /// the calm its cycle loops to, with one update left on it, so the calm shows anew on the update the restart runs; the
-    /// lightning's cycle has no lead-in, so the calm is its first phase.
-    /// </summary>
-    internal void Restart() => play.StartAt(Animation, AnimationPlace.Before(0));
-
-    /// <summary>
-    /// Takes the effect's turn: counts one update off its shown frame and, once it is due, plays on to its next frame, which
-    /// it then holds for that frame's duration, or to its end, handing each event it passes, a heat phase or a sound, to
-    /// <paramref name="carryOut"/>.
-    /// </summary>
-    /// <returns>The frame the turn shows anew, of the effect that shows it, or null while a frame holds or once the effect ended.</returns>
-    internal ColourEffectFrame? TakeTurn(Action<ColourEffectCue> carryOut)
-    {
-        Ensure.NotNull(carryOut);
-        if (play.StepToNewFrame(carryOut) is { } shown)
-        {
-            Frame = new ColourEffectFrame(FramesOf, shown);
-            return Frame;
-        }
-        // An animation that comes to rest without ending shows nothing new: its frame stays.
-        if (play.HasStopped)
-            progress = RoomColourEffectProgress.Settled;
-        return null;
-    }
 }

@@ -21,9 +21,6 @@ internal sealed partial class SamusControl : IRoomSamusControl
     /// </summary>
     public void LockStationary() => Install(SamusInputMode.Locked, SamusMovementMode.ScriptLocked);
 
-    /// <summary>Restores Samus's control: every install of the normal modes.</summary>
-    public void Unlock() => Mode = SamusControlMode.Normal;
-
     /// <summary>
     /// Locked modes whose movement mode no gate distinguishes: elevator rides, cinematics, face-forward, death and load
     /// appearances. Modes that are already locked stay installed, so a script lock survives an overlapping gate.
@@ -39,29 +36,6 @@ internal sealed partial class SamusControl : IRoomSamusControl
     /// animates Samus. A map station keeps it through the pause menu until closing the pause menu restores the normal modes.
     /// </summary>
     public void LockAtStation() => Install(SamusInputMode.Locked, SamusMovementMode.RefillStation);
-
-    /// <summary>
-    /// The station lock's release on unpause: whenever the movement mode is the station lock's empty one, it
-    /// restores the normal modes. Any station that locked Samus, map or recharge, therefore lets go when the pause menu
-    /// closes.
-    /// </summary>
-    public void ReleaseRefillStationOnUnpause()
-    {
-        if (Mode.Movement == SamusMovementMode.RefillStation)
-            Unlock();
-    }
-
-    /// <summary>The suit-pickup lock: the inert modes of the suit transformation.</summary>
-    public void LockForSuitPickup() => Install(SamusInputMode.Locked, SamusMovementMode.SuitPickup);
-
-    /// <summary>
-    /// The gunship setup after the face-forward lock: a movement mode which checks low health despite the
-    /// locked input mode, until the ship restores the normal modes.
-    /// </summary>
-    public void EnterGunship() => Install(SamusInputMode.Locked, SamusMovementMode.Gunship);
-
-    /// <summary>Mother Brain's rainbow-beam setup: the locked input mode with another empty movement mode.</summary>
-    public void LockForRainbowBeam() => Install(SamusInputMode.Locked, SamusMovementMode.RainbowBeam);
 
     /// <summary>Installs <paramref name="input"/> and <paramref name="movement"/>, replacing both modes.</summary>
     private void Install(SamusInputMode input, SamusMovementMode movement) => Mode = new SamusControlMode(input, movement);

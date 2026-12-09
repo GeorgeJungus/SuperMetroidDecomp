@@ -46,17 +46,4 @@ public readonly partial record struct EnemyDropChances
 
     /// <summary>The chances together, the full weight budget for every authored table and never past it.</summary>
     internal int Total => SmallEnergy + BigEnergy + Missile + Nothing + SuperMissile + PowerBomb;
-
-    /// <summary>The chance of the roll's <paramref name="outcome"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="outcome"/> is not a drop outcome.</exception>
-    internal int Of(EnemyDropRoll outcome) => outcome switch
-    {
-        EnemyDropRoll.NothingDrops => Nothing,
-        EnemyDropRoll.PickupDrops { Kind: EnemyPickupKind.SmallEnergy } => SmallEnergy,
-        EnemyDropRoll.PickupDrops { Kind: EnemyPickupKind.BigEnergy } => BigEnergy,
-        EnemyDropRoll.PickupDrops { Kind: EnemyPickupKind.Missile } => Missile,
-        EnemyDropRoll.PickupDrops { Kind: EnemyPickupKind.SuperMissile } => SuperMissile,
-        EnemyDropRoll.PickupDrops { Kind: EnemyPickupKind.PowerBomb } => PowerBomb,
-        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Undefined enemy drop outcome."),
-    };
 }

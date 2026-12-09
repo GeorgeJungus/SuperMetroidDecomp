@@ -3,10 +3,6 @@ namespace SuperMetroid.Core.Hud.Artwork;
 /// <summary>The gameplay HUD's layout: its size, its top row, its digits and minimap squares, and its energy tanks.</summary>
 public static partial class GameplayHudDefinitions
 {
-    /// <summary>The HUD's width in pixels: it spans the screen.</summary>
-    public const int WidthPixels = ScreenGeometry.ScreenWidthPixels;
-    /// <summary>The HUD's height in pixels: the static top row and the band its values are drawn over.</summary>
-    public const int HeightPixels = ScreenGeometry.GameplayHudHeightPixels;
     /// <summary>The static top row's height in pixels; the HUD's values are drawn below it.</summary>
     public const int TopRowHeightPixels = 8;
     /// <summary>Pixels across one counter digit: each digit after a counter's first is shown this far right of the one before.</summary>

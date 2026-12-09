@@ -15,12 +15,4 @@ internal sealed partial class ColourEffectFramesOnOwners
 
     /// <summary>The frames the effects enemies show showed, in order, each for the enemy its start handed it.</summary>
     internal List<ShownEnemyGlow> Glows { get; } = [];
-
-    /// <summary>Forgets the previous update's frames as a new update's turns begin.</summary>
-    internal void Clear()
-    {
-        Suit.Clear();
-        ShutterFlash.Clear();
-        Glows.Clear();
-    }
 }

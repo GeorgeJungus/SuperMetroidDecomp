@@ -35,14 +35,4 @@ public static partial class MapSaveMarkers
     public static string Id(LoadStation station) => IsMarked(station)
         ? station.Name
         : throw new ArgumentOutOfRangeException(nameof(station), station, "The station has no save-map marker.");
-
-    /// <summary>Whether the area-select map labels the area: at least one of its marked stations has been used.</summary>
-    /// <param name="area">One of the six Zebes areas.</param>
-    /// <param name="usedStations">The save stations and elevators Samus has used.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The area is not one of the six Zebes areas.</exception>
-    public static bool HasUsedMarker(AreaId area, ProgressSet<LoadStation> usedStations)
-    {
-        Ensure.NotNull(usedStations);
-        return Stations(area).Any(usedStations.Contains);
-    }
 }

@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Samus;
 
 /// <summary>
 /// The item selected on the HUD, which decides what Samus fires (#1323). Select steps through them in the order
-/// <see cref="HudItems"/> keeps; the arm cannon's cover and every weapon's firing read this choice.
+/// <c>HudItems</c> keeps; the arm cannon's cover and every weapon's firing read this choice.
 /// </summary>
 public enum HudItem
 {

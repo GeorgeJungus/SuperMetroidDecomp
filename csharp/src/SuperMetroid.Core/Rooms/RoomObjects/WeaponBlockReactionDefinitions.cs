@@ -6,27 +6,6 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// <summary>What each of Samus's weapon families sets off at the blocks only some weapons break (#1554, #1742, #2559).</summary>
 internal static partial class WeaponBlockReactionDefinitions
 {
-    /// <summary>
-    /// The bomb-block breaks each bomb family sets off, by the block's reaction: a normal bomb sets off the break directly,
-    /// without the reaction sound, and a Power Bomb sets off the reaction that plays it. No other family bombs a block.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<SamusProjectileFamily, IReadOnlyDictionary<BombableReaction, BlockReactionChange>> BombedBlockBreaks =
-        new Dictionary<SamusProjectileFamily, IReadOnlyDictionary<BombableReaction, BlockReactionChange>>
-        {
-            [SamusProjectileFamily.Bomb] = BlockReactionChangeDefinitions.BombBreak,
-            [SamusProjectileFamily.PowerBomb] = BlockReactionChangeDefinitions.ReactionBomb,
-        };
-
-    /// <summary>
-    /// Whether each bomb family sets off the special block it hits: a normal bomb does, and a Power Bomb leaves special
-    /// blocks alone. No other family bombs a special block.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<SamusProjectileFamily, bool> SetsOffSpecialBlocks = new Dictionary<SamusProjectileFamily, bool>
-    {
-        [SamusProjectileFamily.Bomb] = true,
-        [SamusProjectileFamily.PowerBomb] = false,
-    };
-
     /// <summary>The families a Power Bomb block yields to: its own weapon breaks it, and a normal bomb shows its reveal.</summary>
     private static readonly IReadOnlyDictionary<SamusProjectileFamily, ShotBlockWeaponEffect> PowerBombBlockWeapons =
         new Dictionary<SamusProjectileFamily, ShotBlockWeaponEffect>

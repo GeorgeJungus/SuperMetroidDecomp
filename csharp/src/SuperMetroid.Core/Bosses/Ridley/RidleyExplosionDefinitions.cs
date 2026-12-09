@@ -10,13 +10,6 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 internal static partial class RidleyExplosionDefinitions
 {
     /// <summary>
-    /// The breakup setup draws a fragment's horizontal speed from one random value as the sum of two
-    /// selections: this one, none up to three sixteenths of a pixel per frame, and <see cref="FragmentSpeedWholePixel"/>.
-    /// </summary>
-    internal static readonly RandomSpeed FragmentSpeedFraction = new(RidleyRandomRolls.FragmentSpeedSixteenths, SignedEightEight.Zero, SignedEightEight.FromPixelFraction(1, 16));
-    /// <summary>The selection of a whole pixel per frame or none that a fragment's horizontal speed adds.</summary>
-    internal static readonly RandomSpeed FragmentSpeedWholePixel = new(RandomSampleField.SecondOf(2), SignedEightEight.Zero, SignedEightEight.FromPixels(1));
-    /// <summary>
     /// The breakup's spawn order: the tail from tip to base, then wings, legs, torso, head and claw. The places the
     /// pieces take and the draw order make this sequence observable.
     /// </summary>
@@ -71,10 +64,4 @@ internal static partial class RidleyExplosionDefinitions
             [RidleyExplosionPart.Torso] = new(RidleyCollisionDefinitions.LeftTorsoOrigin, EnemyFrameId.RidleyBreakupTorsoLeft, EnemyFrameId.RidleyBreakupTorsoRight),
             [RidleyExplosionPart.Claw] = new(new(8, 7), EnemyFrameId.RidleyBreakupClawLeft, EnemyFrameId.RidleyBreakupClawRight),
         }.ToFrozenDictionary();
-
-    /// <summary>The drag a breakup fragment's sideways speed loses each update, stopping at rest.</summary>
-    internal static readonly SignedEightEight BreakupFragmentDrag = SignedEightEight.FromPixelFraction(1, 64);
-
-    /// <summary>The gravity a breakup fragment's fall gains each update.</summary>
-    internal static readonly SignedEightEight BreakupFragmentGravity = SignedEightEight.FromPixelFraction(1, 64);
 }

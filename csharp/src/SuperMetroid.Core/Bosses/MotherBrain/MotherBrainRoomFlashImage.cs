@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <summary>
 /// One image of the flash over Mother Brain's room in her fake death (#2259): each shows for
 /// <see cref="MotherBrainRoomFlashDefinitions.FlashImageTicks"/> updates, and the flash loops
-/// (<see cref="MotherBrainRoomFlashAnimations"/>).
+/// (<c>MotherBrainRoomFlashAnimations</c>).
 /// </summary>
 public readonly partial record struct MotherBrainRoomFlashImage
 {

@@ -21,9 +21,6 @@ public static partial class HyperBeamFxColorExtractor
         return new() { Version = HyperBeamFxColorFormat.Version, Frames = frames };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => HyperBeamFxColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static InstalledHyperBeamFxColors Decode(ISnesAddressSpace bus) => HyperBeamFxColorFile.Compile(Document(bus));
 }

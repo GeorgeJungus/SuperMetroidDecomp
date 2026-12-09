@@ -7,6 +7,4 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 /// </summary>
 public interface ILitTorizo : IGlowingEnemy
 {
-    /// <summary>Whether the Torizo has no health left.</summary>
-    bool IsDefeated { get; }
 }

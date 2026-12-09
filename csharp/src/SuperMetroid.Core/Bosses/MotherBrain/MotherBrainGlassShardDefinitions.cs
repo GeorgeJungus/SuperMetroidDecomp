@@ -6,26 +6,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <summary>The graphics and physical origins of Mother Brain's glass shards.</summary>
 internal static partial class MotherBrainGlassShardDefinitions
 {
-    /// <summary>The random sample's field a shard's launch angle is: a whole turn of 256 steps.</summary>
-    internal static readonly RandomSampleField LaunchAngle = RandomSampleField.OneOf(256);
-
-    /// <summary>A launched shard's sideways speed along its launch angle's sine, in whole pixels an update.</summary>
-    internal const int LaunchAcrossSpeed = 1;
-
-    /// <summary>A launched shard's vertical speed along its launch angle's negative cosine, in whole pixels an update.</summary>
-    internal const int LaunchDownSpeed = 4;
-
-    /// <summary>
-    /// A launched shard's jitter on each axis, 0 through 15 pixels less <see cref="ShardJitterCentre"/>.
-    /// </summary>
-    internal static readonly RandomSampleField ShardJitter = RandomSampleField.OneOf(16);
-
-    /// <summary>
-    /// The pixels taken from a launched shard's <see cref="ShardJitter"/> on each axis, so its jitter spans eight pixels
-    /// before its emitter to seven past it.
-    /// </summary>
-    internal const int ShardJitterCentre = 8;
-
     /// <summary>
     /// A sparkle's offset from its shard on each axis, 0 through 31 pixels less <see cref="SparkleOffsetCentre"/>.
     /// </summary>
@@ -42,12 +22,6 @@ internal static partial class MotherBrainGlassShardDefinitions
 
     /// <summary>The gravity a falling shard gains each update: an eighth of a pixel an update.</summary>
     internal static readonly SignedEightEight ShardGravity = SignedEightEight.FromPixelFraction(1, 8);
-
-    /// <summary>
-    /// The pictures the shards and sparkles show: her tank glass's pieces, in <paramref name="shading"/>, the
-    /// encounter's shading.
-    /// </summary>
-    internal static SpriteGraphics Graphics(PictureShading shading) => new(SpawnedObjectOwner.MotherBrainTankGlass, shading);
 
     /// <summary>
     /// The three horizontal emitter positions on the glass: right, half a block right of the glass's origin block;

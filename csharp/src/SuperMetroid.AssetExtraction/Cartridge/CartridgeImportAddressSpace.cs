@@ -35,9 +35,6 @@ public sealed partial class CartridgeImportAddressSpace : ISnesAddressSpace,
         RomImage = CartridgeImageCache.Share(unheaderedRom, out _romSha256);
     }
 
-    /// <summary>Reattaches the cached immutable image after a debugger graph restore.</summary>
-    void IRestoredSharedContent.ReattachSharedContent() => RomImage = CartridgeImageCache.Resolve(_romSha256);
-
     /// <summary>Reads the immutable image through an upper-window LoROM CPU address and its mirrored banks.</summary>
     /// <param name="cpuAddress">A 24-bit CPU address with a bank offset of <c>$8000-$FFFF</c>, outside WRAM banks <c>$7E-$7F</c>.</param>
     /// <returns>The cartridge byte mapped to the supplied address.</returns>

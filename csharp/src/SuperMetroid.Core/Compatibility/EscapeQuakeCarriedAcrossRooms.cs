@@ -18,13 +18,6 @@ public sealed partial class EscapeQuakeCarriedAcrossRooms(RoomMainCarryover carr
     /// <summary>The value the room mains share.</summary>
     private readonly RoomMainCarryover _carryover = Ensure.NotNull(carryover);
 
-    /// <summary>The updates left of the diagonal quake; zero while the room shakes horizontally.</summary>
-    public WrappingCountdown Countdown
-    {
-        get => WrappingCountdown.Start(_carryover.Value);
-        set => _carryover.Leave(value.RemainingFrames);
-    }
-
     /// <summary>Ends the quake the previous room's main left, as the two quake-switching escape setups do.</summary>
     public void Clear() => _carryover.Leave(0);
 }

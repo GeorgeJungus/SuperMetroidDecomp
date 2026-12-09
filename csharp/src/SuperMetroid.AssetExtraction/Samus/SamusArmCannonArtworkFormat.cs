@@ -18,8 +18,6 @@ public static partial class SamusArmCannonArtworkFormat
     /// (#2556).
     /// </summary>
     public const int Version = 10;
-    /// <summary>Installed layout JSON filename: each pose's typed cover placement, which the game binds (#1638).</summary>
-    public const string JsonFileName = "samus-arm-cannon.json";
     /// <summary>
     /// The 656 extracted bytes of the drawing window, $90:C9D9 through $CC68 (#1638): the pose descriptors, then the
     /// special-attack cost table and the first bytes of the routine after it, which the cover's draw reads as displacements
@@ -28,8 +26,6 @@ public static partial class SamusArmCannonArtworkFormat
     /// rather than install a shown frame whose displacement lies past the window.
     /// </summary>
     public const int DrawingDataByteCount = 656;
-    /// <summary>Installed cover tiles: three opening frames for each of the four artwork orientations.</summary>
-    public const int CoverTileCount = 12;
     /// <summary>Bytes of one installed cover tile: a single 4bpp 8x8 character.</summary>
     public const int CoverTileByteCount = 32;
 }

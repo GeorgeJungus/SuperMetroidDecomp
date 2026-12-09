@@ -12,29 +12,7 @@ internal static partial class EnemyPlaceOrder
     /// <summary>
     /// How many enemies, counting each part of a multipart enemy, a room holds at once: the game's thirty-two, kept
     /// (#1627), since a spawn into a full room fails and the places a room's enemies take feed the rules that read a
-    /// neighbouring place (<see cref="Compatibility.FollowUpAfterStruckPart"/>).
+    /// neighbouring place (<c>Compatibility.FollowUpAfterStruckPart</c>).
     /// </summary>
     public const int Capacity = 32;
-
-    /// <summary>The empty place a newly spawned enemy takes: the earliest, or null when every place is taken.</summary>
-    /// <param name="places">The room's places, in order.</param>
-    internal static RoomEnemyPlace? FirstFree(IReadOnlyList<RoomEnemyPlace> places)
-    {
-        Ensure.NotNull(places);
-        foreach (RoomEnemyPlace place in places)
-        {
-            if (place.IsFree)
-                return place;
-        }
-        return null;
-    }
-
-    /// <summary>The places in the order a Power Bomb's blast reaches them: from the last back to the first.</summary>
-    /// <param name="places">The room's places, in order.</param>
-    internal static IEnumerable<RoomEnemyPlace> InBlastOrder(IReadOnlyList<RoomEnemyPlace> places)
-    {
-        Ensure.NotNull(places);
-        for (int ordinal = places.Count - 1; ordinal >= 0; ordinal--)
-            yield return places[ordinal];
-    }
 }

@@ -8,9 +8,4 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 internal interface IActorInFrontOfSamus
 {
-    /// <summary>Draws the actor in front of Samus.</summary>
-    /// <param name="sprites">The frame's sprites.</param>
-    /// <param name="presentation">How the room's enemies look, whose artwork the actor draws with.</param>
-    /// <param name="camera">The camera the frame draws from.</param>
-    void DrawInFrontOfSamus(SpriteFrameBuffer sprites, EnemyPresentation presentation, Position16<RoomPixels> camera);
 }

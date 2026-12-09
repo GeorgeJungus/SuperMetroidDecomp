@@ -11,9 +11,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// </summary>
 public static partial class MapHighlightTimingFile
 {
-    /// <summary>JSON filename of the installed cycle, which pause and file-select map highlight animation step through.</summary>
-    public const string FileName = "map-highlight-cycle.json";
-
     /// <summary>
     /// Required cycle-document schema revision: 2 stated each frame's look as its highlight colour (#1637); 3 holds only each
     /// frame's hold, the colours being import data (#1693).

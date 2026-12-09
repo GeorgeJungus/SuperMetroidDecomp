@@ -34,12 +34,4 @@ public static partial class DistanceAcrossRoomEdge
     /// <param name="to">One place.</param>
     /// <param name="from">The other place.</param>
     public static int Between(int to, int from) => CoordinateAxis.Distance(to, from);
-
-    /// <summary>
-    /// Whether <paramref name="place"/> lies above or left of <paramref name="reference"/>, taken the short way as
-    /// <see cref="Apart"/> takes it: a place more than half the room's coordinates past the reference lies before it.
-    /// </summary>
-    /// <param name="place">The place tested.</param>
-    /// <param name="reference">The place it is compared with.</param>
-    public static bool LiesBefore(int place, int reference) => CoordinateAxis.Precedes(place, reference);
 }

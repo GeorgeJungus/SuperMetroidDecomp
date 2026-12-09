@@ -3,17 +3,6 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 /// <summary>Indexed-PNG and OBJ transfer geometry for editable escape-timer characters.</summary>
 public static partial class EscapeTimerTileAtlasFormat
 {
-    /// <summary>Four planar bits per OBJ pixel; each eight-by-eight character occupies 32 encoded bytes.</summary>
-    public const int BitsPerPixel = 4;
-    /// <summary>Sixteen possible pixel indices in the four-bit artwork; runtime OBJ palettes supply display colors rather than the PNG palette.</summary>
-    public const int ColorCount = 16;
-    /// <summary>Twenty-five eight-by-eight characters: ten upper digit halves, ten lower halves, two separators, then three TIME-label tiles.</summary>
-    public const int TileCount = 25;
-    /// <summary>PNG width in pixels, 200, laying all twenty-five characters side by side in transfer order.</summary>
-    public const int Width = TileCount * 8;
-    /// <summary>PNG height in pixels, eight; a sixteen-pixel-tall digit is represented by separate upper and lower characters in the strip.</summary>
-    public const int Height = 8;
-
     /// <summary>The bytes one eight-by-eight character occupies at four planar bits a pixel.</summary>
     public const int CharacterByteCount = 32;
 

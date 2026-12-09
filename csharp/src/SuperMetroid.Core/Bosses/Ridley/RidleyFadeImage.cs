@@ -16,12 +16,6 @@ public readonly partial record struct RidleyFadeImage
     /// <summary>The image's place in its run, from zero: the step of its installed shade.</summary>
     public int Step { get; }
 
-    /// <summary>This image, which <paramref name="expected"/>'s owner shows only from that run.</summary>
-    /// <exception cref="ArgumentException">The image belongs to another run.</exception>
-    internal RidleyFadeImage Of(RidleyFade expected) => ReferenceEquals(Fade, expected)
-        ? this
-        : throw new ArgumentException($"Image {Step} of {Fade} is not an image of {expected}.", nameof(expected));
-
     /// <inheritdoc/>
     public override string ToString() => $"{Fade} {Step}";
 }

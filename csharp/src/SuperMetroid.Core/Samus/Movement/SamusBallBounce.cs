@@ -9,15 +9,4 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// <param name="Rebound">The rebound it has reached.</param>
 public readonly partial record struct SamusBallBounce(SamusBouncingBall Ball, SamusBallRebound Rebound)
 {
-    /// <summary>The Morph Ball on its first rebound.</summary>
-    public static SamusBallBounce MorphBallFirst { get; } = new(SamusBouncingBall.MorphBall, SamusBallRebound.First);
-
-    /// <summary>The Morph Ball on its second rebound.</summary>
-    public static SamusBallBounce MorphBallSecond { get; } = new(SamusBouncingBall.MorphBall, SamusBallRebound.Second);
-
-    /// <summary>The Spring Ball on its first rebound.</summary>
-    public static SamusBallBounce SpringBallFirst { get; } = new(SamusBouncingBall.SpringBall, SamusBallRebound.First);
-
-    /// <summary>The Spring Ball on its second rebound.</summary>
-    public static SamusBallBounce SpringBallSecond { get; } = new(SamusBouncingBall.SpringBall, SamusBallRebound.Second);
 }

@@ -7,10 +7,4 @@ internal interface IUnpausedHidingAnimationShown<TSegment, TFrame>
     where TSegment : struct
     where TFrame : struct
 {
-    /// <summary>What <paramref name="cases"/> make of this outcome.</summary>
-    /// <typeparam name="TContext">What the case's answer reads besides the case.</typeparam>
-    /// <typeparam name="TResult">What an outcome comes to.</typeparam>
-    /// <param name="cases">What its owner makes of a hidden stretch and of any outcome that is no pause.</param>
-    /// <param name="context">What the case's answer reads besides the case, handed to it so the cases are built once.</param>
-    TResult Match<TContext, TResult>(UnpausedHidingAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context);
 }

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// <summary>
 /// One charge-flare component's ordinary animation, played forward by the shared animation player (#2114, #2396, #2553):
 /// the picture it shows, how long it holds it, and the composition it shows that picture in. The Hyper Beam's flare counts
-/// the component's pictures backward in an object of its own (<see cref="HyperBeamFlareCount{TSegment, TPicture}"/>), so a
+/// the component's pictures backward in an object of its own (<c>HyperBeamFlareCount&lt;TSegment, TPicture&gt;</c>), so a
 /// forward play never counts backward.
 /// </summary>
 /// <typeparam name="TSegment">The component's runs of pictures.</typeparam>
@@ -41,32 +41,6 @@ internal sealed partial class ChargeFlarePlay<TSegment, TPicture> : IChargeFlare
     /// <summary>The play of the component's animation: the picture it shows and the updates that picture has left.</summary>
     private ShowingAnimationPlayer<TSegment, TPicture, NoAnimationCue> Player { get; }
 
-    /// <summary>The picture the component shows: a forward play always shows one.</summary>
-    internal TPicture Picture => Player.Showing;
-
-    /// <inheritdoc/>
-    public ProjectileSpriteId Composition(HorizontalDirection facing) => composition(facing, Picture);
-
-    /// <inheritdoc/>
-    public void Start() => Player.Show(Looping.Animation);
-
-    /// <summary>
-    /// The grapple beam's flare when fired: the component restarts at its animation's loop, showing the loop's first picture
-    /// for that picture's own updates, and plays on through the loop.
-    /// </summary>
-    internal void RestartAtLoop() => Player.ShowFrom(Looping.Animation, AnimationPlace.Before(Looping.CyclePhase));
-
-    /// <inheritdoc/>
-    public void PlayForward() => Player.Step();
-
     /// <inheritdoc/>
     public void Clear() => Player.Show(Looping.Animation, ClearedPictureUpdates);
-
-    /// <inheritdoc/>
-    public IHyperBeamFlareCount CountBackwardFromLast() =>
-        HyperBeamFlareCount<TSegment, TPicture>.FromLast(segments, Looping.Animation, composition);
-
-    /// <inheritdoc/>
-    public IHyperBeamFlareCount CountBackwardFromHere() =>
-        HyperBeamFlareCount<TSegment, TPicture>.TakingOver(Player, composition);
 }

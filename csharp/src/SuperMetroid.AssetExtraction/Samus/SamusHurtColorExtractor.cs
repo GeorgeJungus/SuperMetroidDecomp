@@ -29,10 +29,6 @@ public static partial class SamusHurtColorExtractor
         };
     }
 
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusHurtColors Decode(ISnesAddressSpace bus) => SamusHurtColorFile.Compile(Document(bus));
-
-
     /// <summary>Where the cartridge holds <paramref name="variant"/>'s sixteen colours: its colour zero's word.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="variant"/> is no flash palette.</exception>
     internal static int Address(SamusHurtColorVariant variant) => variant switch

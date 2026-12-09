@@ -14,13 +14,6 @@ internal sealed partial class FakeKraidProjectileAnimation
     {
     }
 
-    /// <inheritdoc/>
-    private protected override IUnpausedAnimationPlay<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue> Segments => PoseSegments;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(FakeKraidProjectilePose frame) =>
-        ShownProjectileFrames[frame];
-
     /// <summary>
     /// Each pose's segment: the spit and the left and right spikes each hold their pose for good (#1627), until a shot
     /// deletes the projectile.

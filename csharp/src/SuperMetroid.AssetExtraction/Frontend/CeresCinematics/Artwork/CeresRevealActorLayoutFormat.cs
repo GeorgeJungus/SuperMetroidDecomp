@@ -8,6 +8,4 @@ public static partial class CeresRevealActorLayoutFormat
     /// each naming its role (#1768), at signed screen-pixel coordinates (#1627, #1733).
     /// </summary>
     public const int Version = 4;
-    /// <summary>JSON resource filename for the reveal actors' and the Japanese subtitle's initial screen coordinates.</summary>
-    public const string FileName = "ceres-zebes-reveal-actors.json";
 }

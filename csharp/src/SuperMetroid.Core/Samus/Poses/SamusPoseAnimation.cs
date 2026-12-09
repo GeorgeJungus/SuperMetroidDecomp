@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// that ends the segment, or a lead that plays straight on into the segment after it. Samus's animation stands on a frame
 /// of one segment (<see cref="SamusAnimationFrame"/>) and plays on from segment to segment by name and frame; a frame past
 /// a segment's end cue, or past the last segment, names no step of the animation and reads the outcome the import decoded
-/// for it (<see cref="SamusAnimationDelays.TryStepFor"/>).
+/// for it (<c>SamusAnimationDelays.TryStepFor</c>).
 /// </summary>
 internal sealed partial class SamusPoseAnimation
 {
@@ -117,24 +117,6 @@ internal sealed partial class SamusPoseAnimation
     {
         SamusAnimationSegment segment = Segment(Require(frame).Segment);
         return frame.Frame < segment.Delays.Count ? new SamusAnimationDelay(segment.Delays[frame.Frame]) : null;
-    }
-
-    /// <summary>
-    /// The frame after <paramref name="frame"/>: the next of its segment up to its end cue, and from a cue that continues
-    /// the next segment's first. Past the last segment's cue the frames run on past the animation; past any other segment's
-    /// cue the frame after is the one the import decoded (<see cref="SamusFramesBeyondAnimation.FrameAfterCue"/>).
-    /// </summary>
-    /// <exception cref="InvalidDataException">The installation holds no frame after a frame past a segment's cue.</exception>
-    internal SamusAnimationFrame Next(SamusAnimationFrame frame, SamusFramesBeyondAnimation framesBeyondAnimation)
-    {
-        Ensure.NotNull(framesBeyondAnimation);
-        int index = IndexOf(Require(frame).Segment);
-        SamusAnimationSegment segment = segments[index];
-        if (segment.End is not { } end || frame.Frame < segment.CueFrame || index == segments.Length - 1)
-            return FrameAfter(frame);
-        return frame.Frame == segment.CueFrame && end.ContinuesToNextSegment
-            ? new SamusAnimationFrame(segments[index + 1].Name, 0)
-            : framesBeyondAnimation.FrameAfterCue(Name, frame);
     }
 
     /// <summary>

@@ -16,7 +16,4 @@ internal sealed partial record MotherBrainTopTubeDrop(
     RoomObjectSpawnRequest<MotherBrainRoomMutation> Clears,
     int WaitAfterUpdates) : MotherBrainFollowedTubeDrop(Clears, WaitAfterUpdates)
 {
-    /// <inheritdoc/>
-    internal override void React<TContext>(MotherBrainTubeDropReactions<TContext> reactions, TContext context) =>
-        Ensure.NotNull(reactions).Top(this, context);
 }

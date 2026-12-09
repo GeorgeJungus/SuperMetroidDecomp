@@ -10,9 +10,6 @@ internal sealed partial class CeresEscapeObjects
     /// <summary>The room's room objects, which the door's seal joins.</summary>
     private readonly RoomObjectPlaceList _places;
 
-    /// <summary>Binds the Ceres escape's room objects to the room's room-object places.</summary>
-    internal CeresEscapeObjects(RoomObjectPlaceList places) => _places = Ensure.NotNull(places);
-
     /// <summary>
     /// Runs the room setup that spawns the elevator door's seal at the door's top block, whose setup turns that block and
     /// each below it down the door solid. Only each block's collision changes: its picture, what it shows and its behaviour

@@ -62,14 +62,12 @@ internal static partial class EndingActorDefinitions
     /// <summary>COMPLETED SUCCESSFULLY actor, centred across the screen.</summary>
     internal static readonly EndingTextDefinition CompletedSuccessfullyText =
         new(new(128, 96), EndingSpriteColouring.CompletionText, EndingTypedText.CompletedSuccessfully);
-    /// <summary>The clear-time label actor, on the clear-time row (<see cref="ClearTimeDigitY"/>).</summary>
+    /// <summary>The clear-time label actor, on the clear-time row (<c>ClearTimeDigitY</c>).</summary>
     internal static readonly EndingTextDefinition ClearTimeText =
         new(new(128, 160), EndingSpriteColouring.ClearTimeLabel, EndingTypedText.ClearTime);
     /// <summary>Clear-time colon actor on the clear-time row, in the clear-time digits' colours.</summary>
     internal static readonly EndingSpriteDefinition ClearTimeColon =
         new(new(172, 160), EndingSpriteColouring.ClearTimeDigits, EndingSceneAnimation.ClearTimeColon);
-    /// <summary>Shared clear-time digit origin Y in screen pixels, aligned with the label and colon.</summary>
-    public const int ClearTimeDigitY = 160;
     /// <summary>Suitless idle-body actor, at the suitless Samus's start.</summary>
     internal static readonly EndingSpriteDefinition SuitlessRewardBody =
         new(EndingRewardStartDefinitions.Suitless.Position, EndingRewardStartDefinitions.Suitless.Colouring, EndingSceneAnimation.SuitlessIdle);

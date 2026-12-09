@@ -12,12 +12,6 @@ public static partial class InstrumentSampleFormat
     /// <summary>Highest accepted replacement rate, sufficient for contemporary HD sources.</summary>
     public const int MaximumReplacementSampleRate = 384_000;
 
-    /// <summary>Instrument sample assets are mono; a voice pans them as it plays.</summary>
-    public const int ChannelCount = 1;
-
-    /// <summary>Signed 16-bit PCM holds every decoded instrument sample value.</summary>
-    public const int BitsPerSample = 16;
-
     /// <summary>
     /// Number of source frames staged behind the four-tap interpolator at once: the streaming
     /// window for instrument and replacement PCM.

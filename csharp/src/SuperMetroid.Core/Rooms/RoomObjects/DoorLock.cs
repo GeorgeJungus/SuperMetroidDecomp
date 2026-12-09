@@ -7,6 +7,4 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// <param name="Persistence">Whether opening the cap records the door as opened and an opened door keeps the cap open.</param>
 public sealed partial record DoorLock(LockedDoor Door, DoorOpeningPersistence Persistence) : RoomObjectRoomArgument
 {
-    /// <summary>Whether opening the cap records the door as opened and an opened door keeps the cap open.</summary>
-    public bool Persists => Persistence == DoorOpeningPersistence.Persistent;
 }

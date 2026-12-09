@@ -15,9 +15,4 @@ public static partial class GameOptionsDefinitions
     public const int ControllerScrollLimit = 32;
     /// <summary>Pixels the controller page scrolls per update.</summary>
     public const int ControllerScrollPixelsPerFrame = 2;
-    /// <summary>
-    /// How crowded the sound queue may be for the options menu's cursor and confirmation sounds to join it: the usual
-    /// priority.
-    /// </summary>
-    public static readonly SoundRequestPriority MenuSoundPriority = SoundRequestPriority.Normal;
 }

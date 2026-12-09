@@ -75,22 +75,4 @@ internal abstract partial record AudioRequest
         internal override void React<TContext>(AudioRequestReactions<TContext> reactions, TContext context) =>
             Ensure.NotNull(reactions).ClearSoundRequest(this, context);
     }
-
-    /// <summary>The request that asks <paramref name="library"/> for <paramref name="sound"/>, or withdraws its request for none.</summary>
-    /// <param name="library">The library asked.</param>
-    /// <param name="sound">One of the library's sounds, or none.</param>
-    /// <exception cref="ArgumentException"><paramref name="sound"/> belongs to another library.</exception>
-    internal static AudioRequest ForSound(SoundEffectLibrary library, SoundEffectId? sound)
-    {
-        if (sound is not SoundEffectId requested)
-            return new ClearSoundRequest(library);
-        if (requested.Library != library)
-            throw new ArgumentException($"{requested} does not belong to {library}.", nameof(sound));
-        return new RequestSound(requested);
-    }
-
-    /// <summary>The request that plays <paramref name="track"/>, or stops the music for none.</summary>
-    /// <param name="track">The track to play, or null to stop.</param>
-    internal static AudioRequest ForTrack(MusicTrack? track) =>
-        track is MusicTrack playing ? new PlayMusicTrack(playing) : new StopMusic();
 }

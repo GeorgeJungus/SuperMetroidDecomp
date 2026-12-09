@@ -55,13 +55,4 @@ public static partial class LoadStationNumberCodec
     /// <summary>The station numbered <paramref name="number"/> in <paramref name="area"/>'s station list, or null when the list numbers none.</summary>
     public static LoadStation? Find(AreaId area, int number) =>
         LoadStationDefinitions.All.SingleOrDefault(station => station.Area == area && Numbers[station] == number);
-
-    /// <summary>The station numbered <paramref name="number"/> in <paramref name="area"/>'s station list.</summary>
-    /// <param name="area">The area whose station list holds the station.</param>
-    /// <param name="number">The station's number in that list.</param>
-    /// <param name="source">What named the station, reported when it names none.</param>
-    /// <exception cref="InvalidDataException"><paramref name="area"/>'s station list numbers no station <paramref name="number"/>.</exception>
-    public static LoadStation Decode(AreaId area, int number, string source) =>
-        LoadStationDefinitions.All.SingleOrDefault(station => station.Area == area && Numbers[station] == number)
-            ?? throw new InvalidDataException($"{source} names {area} load station {number}, which is no load station.");
 }

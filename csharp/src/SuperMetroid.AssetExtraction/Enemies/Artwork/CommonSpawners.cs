@@ -23,9 +23,6 @@ internal static partial class CommonSpawners
         return [.. Placed.Value.Where(spawner => spawner.Presence.RunsIn(states, drawn)).Select(spawner => spawner.Spawned)];
     }
 
-    /// <summary>Every common spawner, in the generator's order and then the arrival.</summary>
-    internal static IReadOnlyList<CommonSpawnedObjects> All => [.. Placed.Value.Select(spawner => spawner.Spawned)];
-
     /// <summary>Common spawner <paramref name="spawner"/>, placed by its presence.</summary>
     /// <exception cref="InvalidDataException">The frame generator found the spawner no single time.</exception>
     internal static PlacedCommonSpawner Named(CommonSpawner spawner)

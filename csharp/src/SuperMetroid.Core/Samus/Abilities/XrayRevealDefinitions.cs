@@ -86,8 +86,4 @@ internal static partial class XrayRevealDefinitions
         [BlockReaction.Of(BombableReaction.RespawningBreak2x2)] = XrayRevealShape.CopySquare,
         [BlockReaction.Of(BombableReaction.PermanentBreak2x2)] = XrayRevealShape.CopySquare,
     };
-
-
-    /// <summary>The X-ray reveal grid's columns and rows of blocks: seventeen across and sixteen down.</summary>
-    internal static Extent16<RoomBlocks> GridSize { get; } = new(17, 16);
 }

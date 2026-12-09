@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// <summary>
 /// The terrain Samus's movement, collision, grapple and projectiles meet (#633, #2553): a room's level, whose reacting
 /// blocks reach the room's objects (<see cref="RoomTerrain"/>), or a plain terrain of air, solid blocks and slopes alone,
-/// which holds no block that reacts (<see cref="PlainTerrain"/>). These two are the only terrains.
+/// which holds no block that reacts (<c>PlainTerrain</c>). These two are the only terrains.
 /// </summary>
 internal abstract partial class SamusTerrain
 {
@@ -25,10 +25,6 @@ internal abstract partial class SamusTerrain
     /// <param name="block">A block the read found in the grid, or the edge-solid block outside it.</param>
     /// <exception cref="InvalidDataException">A link leads outside the room's grid, or the chain is cyclic.</exception>
     internal MetBlock? Meet(RoomCollisionBlock block) => Level.StandingBlockFor(block) is { } standing ? Met(standing) : null;
-
-    /// <summary>The block met at <paramref name="block"/> of the grid (<see cref="Meet(RoomCollisionBlock)"/>).</summary>
-    /// <param name="block">A block of the grid.</param>
-    internal MetBlock? MeetAt(Position16<RoomBlocks> block) => Meet(Level.GetCollisionBlock(block));
 
     /// <summary>
     /// The block met at <paramref name="block"/>, which a collision probe outside the room's grid meets as the edge-solid

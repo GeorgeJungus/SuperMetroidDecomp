@@ -10,8 +10,4 @@ internal abstract partial class EnemyProjectileMotion
     private protected EnemyProjectileMotion()
     {
     }
-
-    /// <summary>Moves the projectile one pass by this motion, before its animation advances.</summary>
-    /// <param name="context">The projectile and what its pass hands every motion.</param>
-    internal abstract void Move(EnemyProjectileMotionContext context);
 }

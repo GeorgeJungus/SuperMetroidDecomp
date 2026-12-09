@@ -14,6 +14,4 @@ namespace SuperMetroid.Core.Fx;
 public sealed partial record RoomWater(LiquidTide Tide, bool SurfaceDrift, bool BackgroundWave, bool IgnoresSurfaceUntilEnabled)
     : RoomLiquid(Tide)
 {
-    /// <summary>This water with its surface affecting Samus, as the room object that enables water physics leaves it.</summary>
-    internal RoomWater WithSurfaceEnabled() => this with { IgnoresSurfaceUntilEnabled = false };
 }

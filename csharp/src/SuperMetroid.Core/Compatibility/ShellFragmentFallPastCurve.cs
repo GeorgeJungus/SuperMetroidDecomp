@@ -29,15 +29,4 @@ public sealed partial class ShellFragmentFallPastCurve
             throw new ArgumentException("A shell fragment falls past its curve for at least one update.", nameof(steps));
         _steps = steps;
     }
-
-    /// <summary>The updates a fragment can fall past its curve: one for each decoded step.</summary>
-    public int Updates => _steps.Count;
-
-    /// <summary>
-    /// The step a fragment falls by on the update <paramref name="updatesPastCurve"/> after its curve ends: one of the
-    /// <see cref="Updates"/> decoded steps, within which the opening cinematic confirmed, as it accepted them, that every
-    /// fragment lands.
-    /// </summary>
-    /// <param name="updatesPastCurve">Updates fallen past the curve, zero for the first.</param>
-    public SignedSixteenSixteen Step(int updatesPastCurve) => _steps[updatesPastCurve];
 }

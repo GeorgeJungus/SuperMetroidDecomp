@@ -11,7 +11,7 @@ internal static partial class SamusProjectileCooldowns
     /// the ordinary delay (<see cref="SamusProjectileCooldownDefinitions.UnchargedShot"/>); uncharged Plasma and Ice has
     /// its own cadence (<see cref="SamusProjectileCooldownDefinitions.PlasmaIceUnchargedShot"/>); held fire repeats on
     /// its own (<see cref="SamusProjectileCooldownDefinitions.HeldFireShot"/>). A Spazer and Plasma combination's cooldowns are read past the authored ones, which
-    /// <see cref="SuperMetroid.Core.Compatibility.UnauthoredBeamFiring{TBeams}"/> reproduces (#1506).
+    /// <c>SuperMetroid.Core.Compatibility.UnauthoredBeamFiring&lt;TBeams&gt;</c> reproduces (#1506).
     /// </summary>
     /// <exception cref="InvalidDataException">The combination pairs Spazer with Plasma, which the cooldowns do not author.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The shot is undefined.</exception>

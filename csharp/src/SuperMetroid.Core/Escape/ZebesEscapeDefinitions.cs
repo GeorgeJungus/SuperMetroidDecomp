@@ -9,9 +9,6 @@ namespace SuperMetroid.Core.Escape;
 /// </summary>
 public static partial class ZebesEscapeDefinitions
 {
-    /// <summary>The updates a temporary diagonal shake lasts before the room returns to its horizontal shake.</summary>
-    public const int DiagonalFrames = 42;
-
     /// <summary>Light horizontal shaking of both layers, enemies included.</summary>
     public static readonly EarthquakeShake LightHorizontal =
         new(EarthquakeStrength.Light, EarthquakeDirection.Horizontal, EarthquakeReach.RoomBlocksSceneryAndEnemies);
@@ -49,25 +46,6 @@ public static partial class ZebesEscapeDefinitions
     /// the period's first place.
     /// </summary>
     internal static readonly UpdateCadence IndoorExplosion = new(4, 0);
-
-    /// <summary>
-    /// The random selection that places an explosion across the screen: its pixels right of the camera's left edge, 256
-    /// positions.
-    /// </summary>
-    internal static readonly RandomSampleField ExplosionScreenX = RandomSampleField.OneOf(256);
-
-    /// <summary>
-    /// The random selection that places an explosion down the screen: its pixels below the camera's top edge, 256
-    /// positions, drawn from the same sample as <see cref="ExplosionScreenX"/>.
-    /// </summary>
-    internal static readonly RandomSampleField ExplosionScreenY = RandomSampleField.RangePart(256);
-
-    /// <summary>
-    /// The random selection, from the explosion's own sample, of which explosion goes off and whether it sounds: 16
-    /// choices, which <see cref="ZebesEscapeExplosionDefinitions.Draw"/> names.
-    /// </summary>
-    internal static readonly RandomSampleField ExplosionChoice = RandomSampleField.OneOf(16);
-
 
     /// <summary>The strong horizontal shake of both layers, enemies included, Mainstreet's escape room shakes with.</summary>
     public static readonly EarthquakeShake MainstreetQuake =

@@ -6,8 +6,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Stable visual-file identity for all authored timed projectile instructions.</summary>
 public static partial class ProjectileFrameBindingFormat
 {
-    /// <summary>JSON resource filename for timed projectile record-to-spritemap assignments, separate from the composition artwork file.</summary>
-    public const string FileName = "projectile-frame-bindings.json";
     /// <summary>
     /// Supported schema revision, eight, requiring an explicit visual assignment for every frame by its name, named for what
     /// it shows (#2124) with a frame shown again under its own name once (#2274), each naming its composition by family and

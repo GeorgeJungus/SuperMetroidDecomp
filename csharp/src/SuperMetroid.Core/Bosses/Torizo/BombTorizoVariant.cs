@@ -12,7 +12,4 @@ internal sealed partial class BombTorizoVariant()
         EncounterArtwork.BombTorizo, TorizoLookKind.BombStatue,
         secretCode: null, TorizoDecisionDefinitions.BombFirstAttackMissiles)
 {
-    /// <summary>Bomb Torizo plays on past both of the choice's targets.</summary>
-    /// <param name="alternate">The choice's walk, which Bomb Torizo does not take.</param>
-    internal override AnimationContinuation<TorizoBodySegment>? WalkOnFromLanding(TorizoAnimation alternate) => null;
 }

@@ -1,6 +1,6 @@
 # Super Metroid Rebirth: setting it up
 
-Rebirth is the game written new in Godot. Like Classic, it ships with nothing of the game's own: no ROM, no
+Rebirth is the game written new in Godot. It ships with nothing of the game's own: no ROM, no
 pictures, no sound. Its assets are made on your computer from your own ROM, once.
 
 ## Windows

@@ -35,14 +35,4 @@ internal static partial class CartridgeImageCache
                 return image;
         }
     }
-
-    /// <summary>The live shared image with this digest; restoring a graph never invents ROM content.</summary>
-    internal static byte[] Resolve(byte[] sha256)
-    {
-        string key = Convert.ToHexString(sha256);
-        if (images.TryGetValue(key, out WeakReference<byte[]>? entry) && entry.TryGetTarget(out byte[]? image))
-            return image;
-        throw new InvalidDataException(
-            $"A restored cartridge import space names ROM SHA-256 {key}, which no address space in this process has loaded.");
-    }
 }

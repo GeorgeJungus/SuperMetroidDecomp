@@ -14,8 +14,4 @@ public sealed partial class RoomObjectTourianAccessVisuals : IRoomObjectFamilyPi
 
     /// <summary>Every access-floor frame's picture, keyed by its draw.</summary>
     internal RoomObjectFrameImages<RoomObjectDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures =>
-        Images.All;
 }

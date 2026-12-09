@@ -19,13 +19,4 @@ internal sealed partial class GameplayAudioRequests : GameplaySoundRequests
     /// <param name="sounds">The sound queues every sound request goes on into as it is made.</param>
     /// <param name="music">The music queue every music request goes on into as it is made.</param>
     internal GameplayAudioRequests(IGameplaySoundQueue sounds, IGameplayMusicQueue music) : base(sounds) => this.music = Ensure.NotNull(music);
-
-    /// <summary>Schedules <paramref name="request"/> now, after the update's earlier music requests.</summary>
-    internal void ScheduleMusic(DelayedMusicRequest request) => QueueMusic(new GameplayMusicRequest.Scheduled(request));
-
-    /// <summary>Starts the permanent-item fanfare's music sequence now, after the update's earlier music requests.</summary>
-    internal void QueuePermanentItemFanfare() => QueueMusic(new GameplayMusicRequest.PermanentItemFanfare());
-
-    /// <summary>Puts <paramref name="request"/> on the music queue.</summary>
-    private void QueueMusic(GameplayMusicRequest request) => music.QueueMusic(request);
 }

@@ -99,16 +99,4 @@ public readonly partial record struct FixedCoordinate
     /// the whole pixel, which wraps around the coordinate range.
     /// </summary>
     public FixedCoordinate MovedBy(SignedEightEight velocity) => MovedBy(velocity.ToSixteenSixteenDelta());
-
-    /// <summary>
-    /// The displacement from <paramref name="from"/> to <paramref name="to"/> around the wrapping coordinate range: their
-    /// difference in 65536ths of a pixel, wrapped to 32 bits, so moving <paramref name="from"/> by it lands on
-    /// <paramref name="to"/>.
-    /// </summary>
-    public static SignedSixteenSixteen operator -(FixedCoordinate to, FixedCoordinate from)
-    {
-        int difference = unchecked((int)(to.Subpixels - from.Subpixels));
-        return SignedSixteenSixteen.FromParts(difference >> 16, difference & ushort.MaxValue);
-    }
-
 }

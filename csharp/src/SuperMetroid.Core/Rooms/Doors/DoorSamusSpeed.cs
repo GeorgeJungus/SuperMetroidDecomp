@@ -37,17 +37,6 @@ public readonly partial record struct DoorSamusSpeed
     public static DoorSamusSpeed PixelsPerStep(int wholePixels, int numerator = 0, int denominator = 1) =>
         new(Pixels(wholePixels, numerator, denominator));
 
-    /// <summary>A door's own push of <paramref name="perStep"/> per step: a forward push, so it is not negative.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="perStep"/> is negative.</exception>
-    public static DoorSamusSpeed PerStep(SignedEightEight perStep) =>
-        perStep.IsNegative
-            ? throw new ArgumentOutOfRangeException(nameof(perStep), perStep, "A door pushes Samus forward.")
-            : new(perStep);
-
-    /// <summary>The push per step through a door travelled toward <paramref name="direction"/>, as a forward speed.</summary>
-    public SignedEightEight Step(DoorDirection direction) =>
-        _perStep ?? (direction.IsVertical() ? VerticalDefault : HorizontalDefault);
-
     /// <summary>A forward speed of <paramref name="wholePixels"/> and <paramref name="numerator"/>/<paramref name="denominator"/> of a pixel.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A part of the speed lies outside its range.</exception>
     private static SignedEightEight Pixels(int wholePixels, int numerator, int denominator) =>

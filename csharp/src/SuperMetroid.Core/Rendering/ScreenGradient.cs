@@ -6,15 +6,12 @@ namespace SuperMetroid.Core.Rendering;
 /// A colour blended over a band of screen lines (#1468), described by its stops. Each stop's colour and blend hold from
 /// its line down to the next stop's, and the last stop's down to <see cref="Bottom"/>. The gradient steps from stop to
 /// stop rather than mixing neighbouring stops, as the title's glow changes its colour in whole steps where each band
-/// begins. Lines above <see cref="Top"/> and from <see cref="Bottom"/> down are not blended.
+/// begins. Lines above <c>Top</c> and from <see cref="Bottom"/> down are not blended.
 /// </summary>
 public sealed partial record ScreenGradient
 {
     /// <summary>The stops from the top of the band down, each beginning on a lower line than the one before.</summary>
     public ImmutableArray<GradientStop> Stops { get; }
-
-    /// <summary>The band's first line: the first stop's.</summary>
-    public int Top => Stops[0].Line;
 
     /// <summary>The line just below the band.</summary>
     public int Bottom { get; }

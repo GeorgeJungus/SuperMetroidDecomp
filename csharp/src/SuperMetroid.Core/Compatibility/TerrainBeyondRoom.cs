@@ -40,40 +40,11 @@ public sealed partial class TerrainBeyondRoom<TTerrain, TBehavior>
     /// <summary>Each block past the room's grid, in order: its behaviour.</summary>
     private readonly TBehavior[] behaviors;
 
-    /// <summary>Builds the terrain past one room's grid.</summary>
-    /// <param name="following">The level data that followed the room's grid, read as blocks; no more than <paramref name="count"/>.</param>
-    /// <param name="count">How many blocks the room's level space holds past its grid, zero or more.</param>
-    /// <param name="edgeSolid">The solid block that fills the rest of the space, and that a probe outside the room reads.</param>
-    /// <param name="noBehavior">The empty behaviour every block past the grid starts with.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative or shorter than <paramref name="following"/>.</exception>
-    public TerrainBeyondRoom(IReadOnlyList<TTerrain> following, int count, TTerrain edgeSolid, TBehavior noBehavior)
-    {
-        Ensure.NotNull(following);
-        Ensure.BetweenInclusive(following.Count, int.MaxValue, count);
-        terrain = new TTerrain[count];
-        behaviors = new TBehavior[count];
-        Array.Fill(terrain, edgeSolid);
-        Array.Fill(behaviors, noBehavior);
-        int place = 0;
-        foreach (TTerrain followingBlock in following)
-            terrain[place++] = followingBlock;
-        EdgeSolid = edgeSolid;
-        NoBehavior = noBehavior;
-    }
-
     /// <summary>The solid block a probe outside the room's width or height reads.</summary>
     public TTerrain EdgeSolid { get; }
 
     /// <summary>The behaviour a probe outside the room reads with <see cref="EdgeSolid"/>.</summary>
     public TBehavior NoBehavior { get; }
-
-    /// <summary>How many blocks lie past the room's grid.</summary>
-    public int Count => terrain.Length;
-
-    /// <summary>The terrain of a block past the grid.</summary>
-    /// <param name="index">The block, counted from the first block past the room's last block.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The block is past the room's level space.</exception>
-    public TTerrain TerrainAt(int index) => terrain[Checked(index)];
 
     /// <summary>The behaviour of a block past the grid.</summary>
     /// <param name="index">The block, counted from the first block past the room's last block.</param>
@@ -85,12 +56,6 @@ public sealed partial class TerrainBeyondRoom<TTerrain, TBehavior>
     /// <param name="block">The terrain written.</param>
     /// <exception cref="ArgumentOutOfRangeException">The block is past the room's level space.</exception>
     public void SetTerrain(int index, TTerrain block) => terrain[Checked(index)] = block;
-
-    /// <summary>Replaces the behaviour of a block past the grid, for the rest of the room's lifetime.</summary>
-    /// <param name="index">The block, counted from the first block past the room's last block.</param>
-    /// <param name="behavior">The behaviour written.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The block is past the room's level space.</exception>
-    public void SetBehavior(int index, TBehavior behavior) => behaviors[Checked(index)] = behavior;
 
     /// <summary>Rejects a block outside the room's level space.</summary>
     private int Checked(int index) =>

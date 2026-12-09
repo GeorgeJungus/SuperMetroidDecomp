@@ -10,7 +10,4 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 /// <param name="TurnDelay">The updates it waits before it turns toward a Samus behind it.</param>
 internal sealed partial record TorizoWalker(TorizoAnimation TurnFacingRight, TorizoAnimation TurnFacingLeft, int TurnDelay)
 {
-    /// <summary>The turn <paramref name="torizo"/> turns about with, away from the way it faces.</summary>
-    internal TorizoAnimation TurnAbout(TorizoEnemyState torizoEnemyState) =>
-        TorizoFacing.FacesRight(torizoEnemyState) ? TurnFacingRight : TurnFacingLeft;
 }

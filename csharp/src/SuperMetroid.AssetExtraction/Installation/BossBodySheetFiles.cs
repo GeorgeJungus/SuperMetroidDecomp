@@ -14,13 +14,10 @@ namespace SuperMetroid.AssetExtraction.Installation;
 /// Installs the pre-assembled boss body sheets (#1466, #1515, #1540, #1635): each boss's sheet manifest, its pictures held in
 /// the installation's picture store, and the manifest naming each frame's whole picture and where it lies against its boss
 /// (#2031), which names the sheets (#1693), and the dissolve map of each picture a dissolve erases, apart from the pictures
-/// (<see cref="BossBodyDissolveMapFile"/>, #2478). A player edits a sheet's installed files in place.
+/// (<c>BossBodyDissolveMapFile</c>, #2478). A player edits a sheet's installed files in place.
 /// </summary>
 public static partial class BossBodySheetFiles
 {
-    /// <summary>The manifest naming each boss's frames.</summary>
-    internal const string ManifestFileName = "boss-bodies.json";
-
     /// <summary>
     /// The manifest's schema revision: 6 names each frame's one whole picture, where it lies on the body's area and the
     /// depth it is drawn at (#1634), a part drawn over the parts before it with no rectangles it covers (#1540), Kraid's body
@@ -93,15 +90,4 @@ public static partial class BossBodySheetFiles
         [property: JsonConverter(typeof(BossBodyDepthJsonConverter))]
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BossBodyDepth? Depth,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Dissolve = null);
-
-    /// <summary>Stable camel-case manifest fields.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = false,
-        RespectNullableAnnotations = true,
-        TypeInfoResolver = InstalledDocumentElements.Resolver,
-        RespectRequiredConstructorParameters = true,
-    };
 }

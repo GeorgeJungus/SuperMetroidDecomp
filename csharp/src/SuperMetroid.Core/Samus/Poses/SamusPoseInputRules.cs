@@ -8,10 +8,6 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// <summary>Ordered pose-input decisions; the first satisfied chord wins, and each names the setup that installs its pose.</summary>
 internal static partial class SamusPoseInputRules
 {
-    /// <summary>Selects the first satisfied input chord in <paramref name="inputList"/>, in the order the list authors them.</summary>
-    internal static SamusPoseInputMatch Match(SamusPoseInputList inputList, GameplayAction held, GameplayAction newlyPressed) =>
-        Ensure.NotNull(inputList).Match(held, newlyPressed);
-
     /// <summary>The list with no transitions: no input changes the pose.</summary>
     internal static SamusPoseInputMatch MatchNoInputTransitions()
     {

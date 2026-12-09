@@ -4,14 +4,14 @@ the Godot game, and where each of its numbered places to begin play lies.
 The cartridge keeps progress as bits: an item collected and a door opened by the number room data gives it, a story
 event by its number, a boss beaten by its area and kind; and it keeps where a game was saved as an area and a number.
 The Godot game keeps progress as named facts and a saved game's place as a room and an entry point. The numbers are
-the old tables' (the Progression folders of csharp/src/SuperMetroid.AssetExtraction and its .Classic project); the names are made as the room generator makes
+the old tables', kept in tools/movie-trace/cartridge-tables.json; the names are made as the room generator makes
 them (tools/godot-rooms/), and each is checked to be a name the game's rooms or code use. The table is the movie
 tests' alone: the oracle's side, which the game never reads.
 
 Run from anywhere: python tools/movie-trace/cartridge_progress.py
 """
+import json
 import os
-import re
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -19,8 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'godot-rooms'))
 import generate_rooms  # noqa: E402
 import legacy  # noqa: E402
 
-PROGRESSION = [os.path.join(ROOT, 'csharp', 'src', project, 'Progression')
-               for project in ('SuperMetroid.AssetExtraction', 'SuperMetroid.AssetExtraction.Classic')]
+TABLES = os.path.join(ROOT, 'tools', 'movie-trace', 'cartridge-tables.json')
 GAME = os.path.join(ROOT, 'godot', 'game')
 OUT = os.path.join(GAME, 'tests', 'movies', 'CartridgeProgress.Generated.cs')
 
@@ -34,13 +33,6 @@ EVENT_FACTS = {'LowerNorfairChozoLoweredAcid': generate_rooms.CHOZO_ACID_LOWERED
 
 def snake(name: str) -> str:
     return generate_rooms.snake(name)
-
-
-def read(name: str) -> str:
-    found = [os.path.join(folder, name) for folder in PROGRESSION if os.path.exists(os.path.join(folder, name))]
-    if len(found) != 1:
-        raise FileNotFoundError(f'{name}: expected in exactly one of {PROGRESSION}, found {found}')
-    return re.sub(r'//[^\n]*', '', open(found[0], encoding='utf-8-sig').read())
 
 
 def used_names() -> str:
@@ -64,22 +56,18 @@ def main() -> int:
             unused.append(name)
         return name
 
-    numbers = read('RoomPlacementNumbers.Generated.cs')
-    doors = {int(number): snake(name) for number, name in re.findall(r'new\((\d+), LockedDoorDefinitions\.(\w+)\)', numbers)}
+    tables = json.load(open(TABLES, encoding='utf-8'))
+    doors = {int(number): snake(name) for number, name in tables['doors'].items()}
     # A door the game remembers opened has a barrier remembered by its name. One it does not (a grey door the game
     # holds shut by what is true in the room each time) has no fact: its bit cannot be carried into the game.
     not_kept = sorted(number for number, name in doors.items() if f'"{name}"' not in used)
-    items = {int(number): fact(snake(name)) for number, name in re.findall(r'new\((\d+), ItemLocationDefinitions\.(\w+)\)', numbers)}
+    items = {int(number): fact(snake(name)) for number, name in tables['items'].items()}
     if not doors or not items:
         raise SystemExit('the old table of numbered doors and items lists nothing this can read')
 
-    listed = re.search(r'Numbered =\s*\[(.*?)\];', read('StoryEventNumbers.cs'), re.S)
-    if listed is None:
-        raise SystemExit('the old table of numbered events cannot be read')
     events = {}
-    for number, entry in enumerate(part.strip() for part in listed.group(1).split(',') if part.strip()):
-        if entry != 'null':
-            name = entry.split('.')[-1]
+    for number, name in enumerate(tables['events']):
+        if name is not None:
             events[number] = fact(EVENT_FACTS.get(name) or generate_rooms.EVENT_NAMES.get(name, snake(name)))
 
     bosses = {}
@@ -88,7 +76,7 @@ def main() -> int:
         bosses[(AREAS.index(area), bit)] = fact(boss + '_defeated')
 
     rooms, all_doors = legacy.rooms(), legacy.doors()
-    station_numbers = dict(re.findall(r'\[LoadStationDefinitions\.(\w+)\] = (\d+)', read('LoadStationNumberCodec.cs')))
+    station_numbers = tables['stations']
     stations = {}
     for station, (door, _, _) in legacy.load_stations().items():
         room = rooms[all_doors[door].to_room]

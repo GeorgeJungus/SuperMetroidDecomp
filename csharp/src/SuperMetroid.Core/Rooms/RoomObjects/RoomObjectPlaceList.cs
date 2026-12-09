@@ -10,16 +10,6 @@ internal sealed partial class RoomObjectPlaceList
     /// <summary>The room's places, in update order; each keeps its identity for the room's lifetime.</summary>
     private readonly RoomObjectPlace[] _places;
 
-    /// <summary>Creates the room's room-object list, every place free.</summary>
-    internal RoomObjectPlaceList() =>
-        _places = [.. Enumerable.Range(0, RoomObjectPlaces.PlaceCount).Select(_ => new RoomObjectPlace())];
-
-    /// <summary>
-    /// Every place in update order, the place the room-object update reaches first leading, free ones included: the order
-    /// the update runs in, and the order a door or a gate trigger searches for the object at a block.
-    /// </summary>
-    internal IReadOnlyList<RoomObjectPlace> InUpdateOrder => _places;
-
     /// <summary>
     /// Every place from the last the update reaches back to the first, free ones included: the order a touch or a shot
     /// searches for the collectible, station or scroll trigger at its block, and the room's other searches for a

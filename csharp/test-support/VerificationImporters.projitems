@@ -1,5 +1,0 @@
-<Project>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)VerificationImporters/**/*.cs" LinkBase="TestSupport/VerificationImporters" />
-  </ItemGroup>
-</Project>

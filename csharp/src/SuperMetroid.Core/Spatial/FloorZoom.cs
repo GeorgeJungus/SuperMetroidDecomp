@@ -20,11 +20,6 @@ public readonly partial record struct FloorZoom : IComparable<FloorZoom>
     /// <summary>The zoom that shows the floor at its own size: one floor pixel to each screen pixel.</summary>
     public static FloorZoom OwnSize { get; } = new(TwoHundredFiftySixthsPerFloorPixel);
 
-    /// <summary>A zoom of <paramref name="floorPixels"/> whole floor pixels per screen pixel, zero or more.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The zoom is negative.</exception>
-    public static FloorZoom FromFloorPixelsPerScreenPixel(int floorPixels) =>
-        new(checked(Ensure.AtLeastZero(floorPixels) * TwoHundredFiftySixthsPerFloorPixel));
-
     /// <summary>
     /// A zoom of <paramref name="numerator"/> <paramref name="denominator"/>ths of a floor pixel per screen pixel (#2555),
     /// zero or more, the denominator a power of two from 1 through 256: one and a half floor pixels to each screen pixel.
@@ -32,9 +27,6 @@ public readonly partial record struct FloorZoom : IComparable<FloorZoom>
     /// <exception cref="ArgumentOutOfRangeException">The zoom is negative, or the denominator is no power of two from 1 through 256.</exception>
     public static FloorZoom FromFloorPixelsPerScreenPixel(int numerator, int denominator) =>
         new(PowerOfTwoFraction.InFinestUnits(numerator, denominator, TwoHundredFiftySixthsPerFloorPixel));
-
-    /// <summary>The whole floor pixels one screen pixel spans, the fraction dropped.</summary>
-    public int WholeFloorPixelsPerScreenPixel => TwoHundredFiftySixths / TwoHundredFiftySixthsPerFloorPixel;
 
     /// <summary>How many floor pixels one screen pixel spans, fraction included.</summary>
     public double FloorPixelsPerScreenPixel => (double)TwoHundredFiftySixths / TwoHundredFiftySixthsPerFloorPixel;
@@ -55,12 +47,6 @@ public readonly partial record struct FloorZoom : IComparable<FloorZoom>
 
     /// <inheritdoc />
     public int CompareTo(FloorZoom other) => TwoHundredFiftySixths.CompareTo(other.TwoHundredFiftySixths);
-
-    /// <summary>Whether <paramref name="left"/> shows the floor larger than <paramref name="right"/>.</summary>
-    public static bool operator <(FloorZoom left, FloorZoom right) => left.CompareTo(right) < 0;
-
-    /// <summary>Whether <paramref name="left"/> shows the floor smaller than <paramref name="right"/>.</summary>
-    public static bool operator >(FloorZoom left, FloorZoom right) => left.CompareTo(right) > 0;
 
     /// <summary>Whether <paramref name="left"/> shows the floor no smaller than <paramref name="right"/>.</summary>
     public static bool operator <=(FloorZoom left, FloorZoom right) => left.CompareTo(right) <= 0;

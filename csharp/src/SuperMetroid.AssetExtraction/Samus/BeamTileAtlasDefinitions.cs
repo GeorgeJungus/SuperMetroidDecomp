@@ -5,14 +5,8 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Native $90:AC8D beam-character upload geometry, separate from projectile mechanics.</summary>
 public static partial class BeamTileAtlasDefinitions
 {
-    /// <summary>Indexed PNG width in pixels, arranging eight 8-pixel beam/impact characters left to right in native upload order.</summary>
-    public const int Width = 64;
-    /// <summary>Indexed PNG height in pixels: one row of 8-by-8 characters, not a projectile collision height.</summary>
-    public const int Height = 8;
     /// <summary>Native $90:AC8D upload length, $0100 bytes: eight four-bit planar characters at 32 bytes each.</summary>
     public const int ByteCount = 256;
-    /// <summary>$90:C3B1 contains twelve legal beam-combination pointers before palette data.</summary>
-    public const int SelectionCount = BeamPaletteFile.SelectionCount;
     /// <summary>The twelve combinations Samus can equip, in the order the cartridge's beam tables list them.</summary>
     public static IReadOnlyList<SamusBeamCombination> Equippable { get; } =
     [

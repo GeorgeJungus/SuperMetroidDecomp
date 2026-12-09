@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.Enemies;
 /// shown for good, an animation resting at its end and an animation's end stop the clock (#2454, #2532): the frame shown
 /// stays, and the animation takes no step until its owner starts or steps it again, as an owner that chooses another
 /// picture does. An owner whose animation must take no step stops the clock itself (<see cref="Stop"/>); one whose
-/// animation must wait a while where it stands, its hold kept, suspends it (<see cref="Suspend"/>).
+/// animation must wait a while where it stands, its hold kept, suspends it (<c>Suspend</c>).
 /// <para>
 /// The hold is a plain count of updates (#2532). A running clock always holds one update or more: every start, hold,
 /// shown frame and pause lasts at least an update, a lengthening adds updates, and the update the hold runs out on is the
@@ -45,41 +45,14 @@ public sealed partial class EnemyAnimationClock
     /// </summary>
     public bool IsStopped { get; private set; } = true;
 
-    /// <summary>
-    /// Whether the clock is suspended (#2463): its hold counts nothing, and its animation takes no step and shows no new
-    /// frame, until its owner resumes it, when the hold runs on from where it stood. Suspending is apart from stopping and
-    /// from the hold: starting an animation, or stopping or resuming its clock, leaves the other as it is.
-    /// </summary>
-    internal bool IsSuspended { get; set; }
-
-    /// <summary>Suspends the clock (#2463): the frame shown stays and the hold waits, without counting, until <see cref="Resume"/>.</summary>
-    internal void Suspend() => IsSuspended = true;
-
-    /// <summary>Resumes a suspended clock (#2463): its hold counts on from where it stood when the clock was suspended.</summary>
-    internal void Resume() => IsSuspended = false;
-
     /// <summary>Starts the clock for a newly started animation: its first step plays on the next update.</summary>
     internal void Restart() => Run(1);
-
-    /// <summary>
-    /// Starts the clock for a newly started animation whose first step plays after <paramref name="updates"/> updates, one
-    /// or more.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is below one.</exception>
-    internal void RestartAfter(int updates) => Run(updates);
 
     /// <summary>
     /// Brings the animation's next step to the next update: the playback goes on from where it stands, or from where its
     /// owner has just placed it.
     /// </summary>
     internal void StepOnNextUpdate() => Run(1);
-
-    /// <summary>
-    /// Holds the frame shown for <paramref name="updates"/> more updates, one or more: the animation takes its next step on
-    /// the last of them. A frame held for good stops the clock instead (<see cref="Stop"/>).
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is below one.</exception>
-    internal void HoldFor(int updates) => Run(updates);
 
     /// <summary>
     /// Stops the clock (#2213): the frame shown stays and the animation waits, without counting, until its owner starts or
@@ -105,39 +78,6 @@ public sealed partial class EnemyAnimationClock
         IsStopped = false;
     }
 
-    /// <summary>
-    /// Lengthens the hold by <paramref name="updates"/>, one or more: the animation takes its next step that many updates
-    /// later than it would have. A stopped clock stays stopped with the longer hold.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is below one.</exception>
-    internal void Extend(int updates) => Hold = checked(Hold + Ensure.BetweenInclusive(1, int.MaxValue, updates));
-
-    /// <summary>
-    /// Counts one update off the hold and reports whether the animation takes its next step now, clearing
-    /// <see cref="ShowsNewFrame"/> while the frame holds.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// The clock runs with no hold left: its owner neither showed, paused nor held a frame, nor stopped the clock, on the
-    /// update its last hold ran out.
-    /// </exception>
-    internal bool Expire()
-    {
-        if (IsStopped || IsSuspended)
-        {
-            ShowsNewFrame = false;
-            return false;
-        }
-        if (Hold == 0)
-        {
-            throw new InvalidOperationException(
-                "An enemy animation clock runs with no hold left: its owner did not show, pause or hold a frame, or stop the clock, when its last hold ran out.");
-        }
-        if (--Hold == 0)
-            return true;
-        ShowsNewFrame = false;
-        return false;
-    }
-
     /// <summary>The animation's step showed a new frame for <paramref name="duration"/> updates, one or more.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is below one.</exception>
     internal void Show(int duration)
@@ -155,8 +95,4 @@ public sealed partial class EnemyAnimationClock
         Stop();
         ShowsNewFrame = true;
     }
-
-    /// <summary>The animation's step paused on its frame for <paramref name="duration"/> updates, one or more.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is below one.</exception>
-    internal void Pause(int duration) => Run(duration);
 }

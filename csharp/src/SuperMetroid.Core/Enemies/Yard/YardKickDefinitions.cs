@@ -3,9 +3,6 @@ namespace SuperMetroid.Core.Enemies.Yard;
 /// <summary>Yard vertical launch speeds indexed by the player's whole horizontal displacement.</summary>
 public static partial class YardKickDefinitions
 {
-    /// <summary>The highest whole speed that selects its own launch; faster speeds share the last.</summary>
-    internal const int FastestKickSpeed = 15;
-
     /// <summary>
     /// How high each whole horizontal speed kicks the shell: three pixels an update upward at rest, rising by a pixel
     /// every third speed, with a fraction of a pixel added toward rest.

@@ -20,25 +20,6 @@ internal sealed partial class TourianObjects
     /// <summary>The room's room objects, which the fake wall, the acid trigger and the access floor's change join.</summary>
     private readonly RoomObjectPlaceList _places;
 
-    /// <summary>Binds Tourian room behaviours to the active room's services and room-object places.</summary>
-    internal TourianObjects(IRoomSamusAccess samus, IRoomObjectEnemyEffects enemies, IRoomLiquid roomFx,
-        RoomObjectPlaceList places)
-    {
-        _samus = samus;
-        _enemies = enemies;
-        _roomFx = roomFx;
-        _places = places;
-    }
-    /// <summary>
-    /// Sets up a Metroid room's clearance watch: its placement (<paramref name="placed"/>) names the event it marks, and it
-    /// stays in the room for good.
-    /// </summary>
-    internal static void SetupMetroidsCleared(RoomObjectPlace place, WatchedMetroidRoom placed)
-    {
-        Ensure.NotNull(place);
-        place.Become(new MetroidRoomClearanceObject(Ensure.NotNull(placed).Cleared));
-    }
-
     /// <summary>
     /// Runs the room setup that spawns the fake wall at its block (<see cref="OldTourianEscapeShaftWallObjectDefinitions"/>), whose setup clears the block's collision before
     /// the wall's first update.
@@ -70,15 +51,5 @@ internal sealed partial class TourianObjects
         place.Block = block;
         DoorObjects.SetupPassableBlock(level, place);
         place.Become(new EscapeAcidRiseObject(_samus, _roomFx));
-    }
-    /// <summary>Spawns the clear or crumble of the access floor at its block (<see cref="TourianAccessObjectDefinitions.FloorBlock"/>).</summary>
-    public void SpawnTourianAccess(RoomLevelData level, TourianAccessFloor floor)
-    {
-        TerrainChange change = TourianAccessFloors.ForState(floor);
-        if (_places.Spawn() is not { } place)
-            return;
-
-        place.Block = level.GridBlock(TourianAccessObjectDefinitions.FloorBlock);
-        place.Become(new TerrainChangeObject(change));
     }
 }

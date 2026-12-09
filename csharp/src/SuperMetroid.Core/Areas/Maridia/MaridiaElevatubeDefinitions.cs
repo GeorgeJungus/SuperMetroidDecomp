@@ -36,7 +36,4 @@ internal static partial class MaridiaElevatubeDefinitions
     /// would take her past it is not applied, and her speed stays as it was.
     /// </summary>
     internal static readonly SignedEightEight MaximumSpeed = SignedEightEight.FromPixelFraction(113, 8);
-
-    /// <summary>The block the room spawns the otherwise invisible elevatube room object at: column one of the top row.</summary>
-    internal static readonly Position16<RoomBlocks> RoomObjectBlock = new(1, 0);
 }

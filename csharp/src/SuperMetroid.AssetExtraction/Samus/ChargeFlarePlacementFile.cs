@@ -34,14 +34,6 @@ public static partial class ChargeFlarePlacementFile
         };
     }
 
-    /// <summary>Rejects unknown JSON properties while writing a stable camel-case authoring document.</summary>
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Compiles the beam-charge flare placements <paramref name="document"/> holds.</summary>
     internal static BeamFlarePlacements Compile(ChargeFlarePlacementDocument document) => new(Compile(document, ChargeFlareSource.Beam));
 

@@ -54,14 +54,6 @@ internal static partial class AlcoonAnimations
         [P.AirborneRightLookingForward] = new([Segments.Whole(P.AirborneRightLookingForward)], AnimationEnd.Holds),
     };
 
-    /// <summary>The left walk entered at its first stride, past its move cue, as a wall turning the Alcoon left enters it.</summary>
-    internal static AnimationContinuation<AlcoonSegment> WalkingLeftFromFirstStride { get; } = new(StartingAt[P.WalkingLeft],
-        Segments.PlaceOfFrame(StartingAt[P.WalkingLeft], P.WalkingLeft, EnemyFrameId.AlcoonWalkingLeftNearLegStepping));
-
-    /// <summary>The right walk entered at its first stride, past its move cue, as a wall turning the Alcoon right enters it.</summary>
-    internal static AnimationContinuation<AlcoonSegment> WalkingRightFromFirstStride { get; } = new(StartingAt[P.WalkingRight],
-        Segments.PlaceOfFrame(StartingAt[P.WalkingRight], P.WalkingRight, EnemyFrameId.AlcoonWalkingRightNearLegStepping));
-
     /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
     internal static Animation<AlcoonSegment> StartingWith(AlcoonSegment segment) => StartingAt[segment];
 

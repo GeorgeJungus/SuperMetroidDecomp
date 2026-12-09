@@ -21,16 +21,6 @@ internal static partial class SamusProjectileSelection
     private static IReadOnlyDictionary<SamusBeamCombination, SamusProjectileKind> UnchargedShots { get; } = EveryEquippable(UnchargedBeamShots);
 
     /// <summary>
-    /// The animation a shot of <paramref name="beams"/>, charged when <paramref name="charged"/>, runs fired in
-    /// <paramref name="direction"/>, or null for none: its kind's animation for the direction, except the Murder Beam's
-    /// own per-direction animations (<see cref="MurderBeamDirectionAnimations{TDirection, TAnimation}"/>).
-    /// </summary>
-    internal static SamusProjectileSegment? BeamShotAnimation(SamusBeamCombination beams, bool charged, SamusProjectileDirection direction) =>
-        IsMurderBeam(beams, charged)
-            ? MurderBeamAnimations.Animation(direction)
-            : SamusProjectileKinds.Animation(BeamShot(beams, charged), direction);
-
-    /// <summary>
     /// Whether a shot of <paramref name="beams"/>, charged when <paramref name="charged"/>, is the Murder Beam's: the charged
     /// shot of every beam at once.
     /// </summary>

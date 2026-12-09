@@ -28,14 +28,4 @@ public static partial class RoomEnemyDefinitionLookup
             ? definition
             : throw new ArgumentOutOfRangeException(nameof(definitionId), definitionId,
                 "Not a referenced enemy definition.");
-
-    /// <summary>
-    /// The definition for <paramref name="definitionId"/>: an auxiliary definition the rooms' populations need
-    /// beyond the referenced definitions answers first, and every other identity is a referenced definition.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="definitionId"/> is neither auxiliary nor referenced.</exception>
-    internal static RoomEnemyDefinition Read(EnemyDefinitionId definitionId) =>
-        RoomEnemyAuxiliaryDefinitionCatalog.TryGet(definitionId, out RoomEnemyDefinition auxiliary)
-            ? auxiliary
-            : Get(definitionId);
 }

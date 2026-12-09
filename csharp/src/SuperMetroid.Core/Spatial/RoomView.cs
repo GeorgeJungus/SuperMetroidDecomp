@@ -10,9 +10,4 @@ public static partial class RoomView
 {
     /// <summary>The room row the screen's top line shows against a camera on the signed row <paramref name="cameraRow"/>.</summary>
     public static int ShownRow(int cameraRow) => cameraRow + 1;
-
-    /// <summary>The room pixel the screen's top-left corner shows against a camera at the signed position <paramref name="camera"/>.</summary>
-    /// <typeparam name="TSpace">The layer's pixels.</typeparam>
-    public static Offset16<TSpace> Shown<TSpace>(Offset16<TSpace> camera)
-        where TSpace : ISpatialSpace => camera.WithY(ShownRow(camera.Y));
 }

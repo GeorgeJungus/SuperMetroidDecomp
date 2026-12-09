@@ -17,7 +17,4 @@ public readonly partial record struct IntroTextGlowStep
 
     /// <summary>Every step of the glow, in the order it shows them.</summary>
     public static IReadOnlyList<IntroTextGlowStep> All { get; } = [.. Enumerable.Range(0, StepCount).Select(step => new IntroTextGlowStep(step))];
-
-    /// <summary>The glow's first step, the colours a letter is typed in.</summary>
-    public static IntroTextGlowStep Typed => All[0];
 }

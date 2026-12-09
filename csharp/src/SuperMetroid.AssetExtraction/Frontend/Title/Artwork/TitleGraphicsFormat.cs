@@ -18,18 +18,10 @@ public static partial class TitleGraphicsFormat
     public const int ObjectTileColumns = 32;
     /// <summary>Height of the title OBJ character sheet in eight-pixel tiles.</summary>
     public const int ObjectTileRows = 16;
-    /// <summary>Width in pixels of the title Mode 7 character image.</summary>
-    public const int FloorWidth = 128;
-    /// <summary>Height in pixels of the title Mode 7 character image.</summary>
-    public const int FloorHeight = 128;
     /// <summary>Width in cells of the title Mode 7 map.</summary>
     public const int MapWidth = 64;
     /// <summary>Height in cells of the title Mode 7 map.</summary>
     public const int MapHeight = 64;
-    /// <summary>Width in pixels of the title OBJ character image.</summary>
-    public const int ObjectWidth = 256;
-    /// <summary>Height in pixels of the title OBJ character image.</summary>
-    public const int ObjectHeight = 128;
     /// <summary>The title sprites' 512 four-bit characters.</summary>
     public const int ObjectCharacterByteCount = 512 * 32;
     /// <summary>Every <see cref="TitleSprite"/>, each exactly once: the logo and the copyright, which the import's title artwork must provide.</summary>

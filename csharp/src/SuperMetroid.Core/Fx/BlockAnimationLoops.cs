@@ -50,22 +50,6 @@ public static partial class BlockAnimationLoops
     public static bool HasLoop(BlockAnimation animation) => BlockAnimationLoopDefinitions.IdleLoops.ContainsKey(animation);
 
     /// <summary>
-    /// The loop of every animation with one, built once with the segments, so every start of a loop plays the one loop
-    /// this definition holds (#1716).
-    /// </summary>
-    private static Dictionary<BlockAnimation, Animation<BlockAnimation>> IdleAnimations { get; } =
-        BlockAnimationLoopDefinitions.IdleLoops.Keys.ToDictionary(
-            animation => animation, animation => Animation<BlockAnimation>.Looping([Segments.Whole(animation)]));
-
-    /// <summary>The loop of <paramref name="animation"/>: its idle segment, over and over.</summary>
-    internal static Animation<BlockAnimation> Idle(BlockAnimation animation) => IdleAnimations[Require(animation)];
-
-    /// <summary>Starts playing the loop of <paramref name="animation"/>, showing nothing until its first pass shows its first frame.</summary>
-    /// <exception cref="InvalidOperationException"><paramref name="animation"/> is undefined or has no loop.</exception>
-    internal static AnimationPlayer<BlockAnimation, ArtworkFrame, NoAnimationCue> Start(BlockAnimation animation) =>
-        AnimationPlayer<BlockAnimation, ArtworkFrame, NoAnimationCue>.Starting(Segments, Idle(animation));
-
-    /// <summary>
     /// Runs one pass of a playing loop: when the frame shown has run its passes, the loop's next frame is shown for its
     /// duration, selected in <paramref name="frames"/> at this update, as this update's frame boundary shows it.
     /// </summary>
@@ -86,14 +70,6 @@ public static partial class BlockAnimationLoops
         [.. Segments.Beats(Require(animation)).OfType<AnimationBeat<ArtworkFrame, NoAnimationCue>.Frame>()
             .Select(frame => new TimedArtworkFrame(frame.Shown))];
 
-    /// <summary>
-    /// Whether the loop of <paramref name="animation"/> waits for the area's boss to be defeated before its first frame
-    /// (<see cref="BlockAnimationLoopDefinitions.AwaitingAreaBoss"/>): its owner holds the wait.
-    /// </summary>
-    /// <exception cref="InvalidOperationException"><paramref name="animation"/> is undefined or has no loop.</exception>
-    public static bool WaitsForAreaBoss(BlockAnimation animation) =>
-        BlockAnimationLoopDefinitions.AwaitingAreaBoss.Contains(Require(animation));
-
     /// <summary>The animation a room effect of <paramref name="type"/> shows on the effect overlay, or null for one that shows none.</summary>
     public static BlockAnimation? OnEffectOverlay(RoomFxType type) =>
         EffectOverlayLoops.TryGetValue(type, out BlockAnimation animation) ? animation : null;
@@ -105,10 +81,6 @@ public static partial class BlockAnimationLoops
     /// <exception cref="InvalidOperationException">An effect's animation has no loop.</exception>
     private static Dictionary<RoomFxType, BlockAnimation> EffectOverlayLoops { get; } =
         BlockAnimationLoopDefinitions.EffectOverlayAnimations.ToDictionary(entry => entry.Key, entry => Require(entry.Value));
-
-    /// <summary>The treadmill animation a Wrecked Ship entrance door starts for a belt pushing <paramref name="direction"/>.</summary>
-    public static BlockAnimation Treadmill(WreckedShipTreadmillDirection direction) =>
-        BlockAnimationLoopDefinitions.TreadmillAnimations[direction];
 
     /// <summary><paramref name="animation"/>, which must have a loop.</summary>
     /// <exception cref="InvalidOperationException"><paramref name="animation"/> is undefined or has no loop.</exception>

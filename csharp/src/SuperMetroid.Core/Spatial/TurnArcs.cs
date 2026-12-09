@@ -36,7 +36,4 @@ internal sealed partial class TurnArcs<T>
 
     /// <summary>The value of the arc <paramref name="angle"/> lies in.</summary>
     internal T At(TrigonometryAngle angle) => _values[(angle - Start).ToAngle().Sector(_values.Length)];
-
-    /// <summary>The value of the arc the whole steps of <paramref name="angle"/> lie in.</summary>
-    internal T At(RotationAngle angle) => At(angle.ToTrigonometryAngle());
 }

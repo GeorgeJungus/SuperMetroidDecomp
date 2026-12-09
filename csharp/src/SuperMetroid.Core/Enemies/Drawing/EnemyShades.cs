@@ -18,13 +18,4 @@ internal static partial class EnemyShades
 
     /// <summary>The look enemy projectiles share: the common projectile colours, which many spawned objects show.</summary>
     internal static PictureShade ProjectileLook { get; } = new("enemy-projectile-colours", 0);
-
-    /// <summary>A draw showing the hurt flash.</summary>
-    internal static PictureShading HurtFlashLook { get; } = PictureShading.Shaded(HurtFlash);
-
-    /// <summary>A draw showing the frozen look.</summary>
-    internal static PictureShading FrozenLook { get; } = PictureShading.Shaded(Frozen);
-
-    /// <summary>A draw in the projectiles' shared look.</summary>
-    internal static PictureShading InProjectileLook { get; } = PictureShading.Shaded(ProjectileLook);
 }

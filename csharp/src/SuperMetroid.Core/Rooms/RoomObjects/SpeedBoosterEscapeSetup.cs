@@ -5,7 +5,4 @@ internal sealed partial record SpeedBoosterEscapeSetup : RoomObjectPlacementSetu
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.SpeedBoosterEscape;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpSpeedBoosterEscape();
 }

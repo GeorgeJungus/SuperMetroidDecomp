@@ -39,14 +39,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     public static SignedSixteenSixteen FromPixelFraction(int numerator, int denominator) =>
         new(PowerOfTwoFraction.InFinestUnits(numerator, denominator, FractionsPerPixel));
 
-    /// <summary>
-    /// The velocity that is the product of two signed quantities each counted in 256ths (#2569), as a sine share scales a
-    /// speed or a turn: 256ths times 256ths are 65536ths of a pixel, the product's sign its direction.
-    /// </summary>
-    /// <exception cref="OverflowException">The product lies outside the type's range.</exception>
-    public static SignedSixteenSixteen ProductOfTwoFiftySixths(int twoFiftySixths, int otherTwoFiftySixths) =>
-        new(checked(twoFiftySixths * otherTwoFiftySixths));
-
     /// <summary>The fractions of a pixel the displacement counts: 65536 to the pixel.</summary>
     private const int FractionsPerPixel = 65536;
 
@@ -69,22 +61,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>The zero displacement.</summary>
     public static SignedSixteenSixteen Zero => default;
 
-    /// <summary>One whole pixel toward increasing coordinates, and no fraction.</summary>
-    public static SignedSixteenSixteen OnePixel => FromWholePixels(1);
-
-    /// <summary>
-    /// The velocity toward increasing coordinates that covers <paramref name="wholePixels"/> pixels in
-    /// <paramref name="updates"/> updates (#2569): the distance in 65536ths of a pixel divided by the updates, the remainder
-    /// dropped. A velocity the other way is this one taken toward its direction.
-    /// </summary>
-    /// <param name="wholePixels">The distance, 0 through 65535 pixels.</param>
-    /// <param name="updates">The updates, one or more.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The distance or the update count is out of range.</exception>
-    /// <exception cref="OverflowException">The velocity lies outside the type's range.</exception>
-    public static SignedSixteenSixteen Covering(int wholePixels, int updates) =>
-        new(checked((int)(((long)Ensure.BetweenInclusive(0, ushort.MaxValue, wholePixels) << 16) /
-            Ensure.BetweenInclusive(1, int.MaxValue, updates))));
-
     /// <summary>The whole pixels read as unsigned, 0 through 65535: a displacement of -1 whole pixels reads as 65535.</summary>
     public ushort UnsignedWholePixels => unchecked((ushort)(RawValue >> 16));
 
@@ -101,33 +77,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     public SignedSixteenSixteen WithFraction(int fraction) => FromParts(WholePixels, fraction);
 
     /// <summary>
-    /// The displacement with its whole pixels replaced by <paramref name="speed"/>'s and its own fraction kept (#2555), as
-    /// the game sets only a speed's whole pixels and lets the fraction it held carry on.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsOf(SignedSixteenSixteen speed) => WithWholePixels(speed.WholePixels);
-
-    /// <summary>
-    /// The displacement with its whole pixels reversed and its fraction kept (#2555), as the game negates only a speed's
-    /// whole pixels when it bounces.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsReversed() => WithWholePixels(-WholePixels);
-
-    /// <summary>
-    /// Whether the displacement's whole pixels reach <paramref name="speed"/>'s whole pixels whichever way it points
-    /// (#2555), as a cap that tests only a speed's whole pixels compares them.
-    /// </summary>
-    public bool WholePixelsReachEitherWay(SignedSixteenSixteen speed) => Math.Abs(WholePixels) >= speed.WholePixels;
-
-    /// <summary>
-    /// The part of a pixel the displacement holds past its whole pixels, its whole pixels cleared (#2555): none up to the
-    /// finest step short of a pixel, the whole pixels taken toward decreasing coordinates for a negative displacement.
-    /// </summary>
-    public SignedSixteenSixteen WithoutWholePixels() => FromParts(0, Fraction);
-
-    /// <summary>The displacement with no fraction: its whole pixels, the fraction dropped.</summary>
-    public SignedSixteenSixteen WithoutFraction() => FromParts(WholePixels, 0);
-
-    /// <summary>
     /// The displacement with its whole pixels lowered to <paramref name="maximumWhole"/> when they lie above it, its
     /// fraction kept, as the game does when it limits only the whole pixels.
     /// </summary>
@@ -140,18 +89,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// </summary>
     public SignedSixteenSixteen WithWholePixelsAtLeast(int minimumWhole) =>
         WholePixels < minimumWhole ? WithWholePixels(minimumWhole) : this;
-
-    /// <summary>
-    /// The displacement with its whole pixels lowered to <paramref name="most"/>'s when they lie above them, its fraction
-    /// kept (#2555), as the game limits only a displacement's whole pixels.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsAtMost(SignedSixteenSixteen most) => WithWholePixelsAtMost(most.WholePixels);
-
-    /// <summary>
-    /// The displacement with its whole pixels raised to <paramref name="least"/>'s when they lie below them, its fraction
-    /// kept (#2555), as the game limits only a displacement's whole pixels.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsAtLeast(SignedSixteenSixteen least) => WithWholePixelsAtLeast(least.WholePixels);
 
     /// <summary>Adds two displacements, carrying the fraction and wrapping at 32 bits.</summary>
     public static SignedSixteenSixteen operator +(SignedSixteenSixteen left, SignedSixteenSixteen right) =>
@@ -202,26 +139,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     public SignedSixteenSixteen RoundedDownToTwoFiftySixths() => new(RawValue & ~FinerThanTwoFiftySixth);
 
     /// <summary>
-    /// The displacement scaled by <paramref name="share"/>, as grounded slope movement scales Samus's horizontal travel:
-    /// the displacement is first counted in 256ths of a pixel (<see cref="InTwoFiftySixths"/>), then multiplied by the
-    /// share's 256ths. The product must fit the type; a displacement whose scaled amount does not fails loudly.
-    /// </summary>
-    /// <exception cref="OverflowException">The scaled displacement lies outside the type's range.</exception>
-    public SignedSixteenSixteen ScaledBy(SpeedShare share) => new(checked(InTwoFiftySixths * share.TwoHundredFiftySixths));
-
-    /// <summary>
-    /// The displacement divided by <paramref name="divisor"/> as one amount in 256ths of a pixel (<see cref="InTwoFiftySixths"/>,
-    /// #2453): the fraction's part finer than a 256th drops out first, and the quotient is rounded toward negative infinity
-    /// to the 256th, so a share backward that falls short of a 256th reads a whole 256th further back.
-    /// </summary>
-    /// <param name="divisor">The divisor, one or more.</param>
-    public SignedSixteenSixteen DividedInTwoFiftySixths(int divisor)
-    {
-        int quotient = Math.DivRem(InTwoFiftySixths, Ensure.BetweenInclusive(1, int.MaxValue, divisor), out int remainder);
-        return FromTwoHundredFiftySixthsOfPixel(remainder < 0 ? quotient - 1 : quotient);
-    }
-
-    /// <summary>
     /// The displacement limited to <paramref name="limit"/> counted in 256ths of a pixel, as a quicksand surface limits a
     /// stationary Samus's probe: when its count in 256ths (<see cref="InTwoFiftySixths"/>) lies above the limit's, the
     /// limit's count replaces it and the displacement's fraction finer than a 256th is kept; otherwise it is unchanged.
@@ -236,29 +153,13 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     private const int FinerThanTwoFiftySixth = (1 << NearReadingShift) - 1;
 
     /// <summary>
-    /// The displacement with its whole pixels clamped to <paramref name="minimumWhole"/> through
-    /// <paramref name="maximumWhole"/>, keeping its fraction, as the game clamps only the whole word of a move.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsClamped(int minimumWhole, int maximumWhole) =>
-        FromParts(Math.Clamp(WholePixels, minimumWhole, maximumWhole), Fraction);
-
-    /// <summary>
     /// The displacement's distance regardless of direction, as the game hands a mover's collision probe an unsigned
     /// magnitude: the negation of a backward displacement, kept as a speed's words.
     /// </summary>
     public UnsignedSixteenSixteen Magnitude() => UnsignedSixteenSixteen.FromDisplacement(IsNegative ? -this : this);
 
-    /// <summary>The smaller of two displacements, read signed.</summary>
-    public static SignedSixteenSixteen Min(SignedSixteenSixteen left, SignedSixteenSixteen right) => left <= right ? left : right;
-
     /// <summary>Orders displacements by their signed value.</summary>
     public int CompareTo(SignedSixteenSixteen other) => RawValue.CompareTo(other.RawValue);
-
-    /// <summary>Whether <paramref name="left"/> is the lesser displacement, read signed.</summary>
-    public static bool operator <(SignedSixteenSixteen left, SignedSixteenSixteen right) => left.CompareTo(right) < 0;
-
-    /// <summary>Whether <paramref name="left"/> is the greater displacement, read signed.</summary>
-    public static bool operator >(SignedSixteenSixteen left, SignedSixteenSixteen right) => left.CompareTo(right) > 0;
 
     /// <summary>Whether <paramref name="left"/> is no greater than <paramref name="right"/>, read signed.</summary>
     public static bool operator <=(SignedSixteenSixteen left, SignedSixteenSixteen right) => left.CompareTo(right) <= 0;

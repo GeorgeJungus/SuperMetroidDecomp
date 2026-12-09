@@ -14,11 +14,4 @@ internal sealed partial class CeresFallingDebrisAnimation
         : base(segment, CeresFallingDebrisAnimations.StartingWith(segment))
     {
     }
-
-    /// <inheritdoc/>
-    private protected override IUnpausedAnimationPlay<CeresFallingDebrisSegment, CeresFallingDebrisLook, NoAnimationCue> Segments => CeresFallingDebrisAnimations.Segments;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(CeresFallingDebrisLook frame) =>
-        CeresFallingDebrisVisualDefinitions.ShownProjectileFrames[frame];
 }

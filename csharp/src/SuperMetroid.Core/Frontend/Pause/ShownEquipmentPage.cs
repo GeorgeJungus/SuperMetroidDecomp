@@ -16,14 +16,4 @@ namespace SuperMetroid.Core.Frontend.Pause;
 internal sealed partial record ShownEquipmentPage(ImmutableArray<ShownEquipmentLabel> Labels, bool HyperBeam,
     PauseWireframe Wireframe, ShownReserveDisplay? Reserve, ShownReserveArrow Arrow)
 {
-    /// <summary>
-    /// The page <paramref name="inventory"/> shows: every label in its item's state, the wireframe of the equipped suit and
-    /// boots, <paramref name="reserve"/>'s labels and digits and the arrow coloured <paramref name="arrow"/>.
-    /// </summary>
-    internal static ShownEquipmentPage Of(PauseInventory inventory, ShownReserveDisplay? reserve, ShownReserveArrow arrow)
-    {
-        ImmutableArray<ShownEquipmentLabel> labels = [.. PauseEquipmentControls.Upgrades.Select(control =>
-            new ShownEquipmentLabel(control.Label, inventory.StateOf(control.Upgrade)))];
-        return new(labels, inventory.HyperBeam, PauseEquipmentRules.Wireframe(inventory.EquippedItems), reserve, arrow);
-    }
 }

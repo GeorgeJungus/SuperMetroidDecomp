@@ -6,7 +6,4 @@ internal sealed partial record ScrollTriggerSetup(RoomScrollChange Change) : Roo
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.ScrollTrigger;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpScrollTrigger(Change);
 }

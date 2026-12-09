@@ -12,9 +12,4 @@ namespace SuperMetroid.AssetExtraction.Audio;
 [JsonDerivedType(typeof(InstalledLoopingSoundEffect), "looping")]
 public abstract partial record InstalledSoundEffectShape
 {
-    /// <summary>The shape the game plays; a method, so the manifest does not store it.</summary>
-    public abstract SoundEffectClipShape PlayedShape();
-
-    /// <summary>Every clip file the shape plays.</summary>
-    public abstract IEnumerable<AudioClipFile> Clips();
 }

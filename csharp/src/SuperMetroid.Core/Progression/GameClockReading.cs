@@ -26,16 +26,6 @@ public readonly partial record struct GameClockReading
     /// <summary>The reading after <paramref name="updates"/> counted updates.</summary>
     private GameClockReading(int updates) => Updates = updates;
 
-    /// <summary>The reading <paramref name="hours"/>:<paramref name="minutes"/>:<paramref name="seconds"/>.<paramref name="frames"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A component lies outside the clock's domain (<see cref="IsReading"/>).</exception>
-    public GameClockReading(int frames, int seconds, int minutes, int hours)
-        : this(Ensure.BetweenInclusive(0, UnitsPerNextUnit - 1, frames)
-            + Ensure.BetweenInclusive(0, UnitsPerNextUnit - 1, seconds) * UnitsPerNextUnit
-            + Ensure.BetweenInclusive(0, UnitsPerNextUnit - 1, minutes) * UpdatesPerMinute
-            + Ensure.BetweenInclusive(0, MaximumHours, hours) * UpdatesPerHour)
-    {
-    }
-
     /// <summary>The gameplay updates the clock has counted, from none through <see cref="MaximumUpdates"/>.</summary>
     internal int Updates { get; }
 
@@ -50,16 +40,6 @@ public readonly partial record struct GameClockReading
 
     /// <summary>The hours component: 0 through 99.</summary>
     public int Hours => Updates / UpdatesPerHour;
-
-    /// <summary>The reading one counted update later; the saturated reading stays as it is.</summary>
-    internal GameClockReading Advanced() => Updates < MaximumUpdates ? new GameClockReading(Updates + 1) : this;
-
-    /// <summary>
-    /// Whether the four components are a reading of the clock: frames, seconds and minutes 0 through 59, hours 0 through 99.
-    /// A save codec checks a stored clock with this before making its reading, to reject the stored save in its own terms.
-    /// </summary>
-    public static bool IsReading(int frames, int seconds, int minutes, int hours) =>
-        IsUnitReading(frames) && IsUnitReading(seconds) && IsUnitReading(minutes) && hours is >= 0 and <= MaximumHours;
 
     /// <summary>Whether <paramref name="value"/> is a frames, seconds or minutes reading: 0 through 59.</summary>
     private static bool IsUnitReading(int value) => value is >= 0 and < UnitsPerNextUnit;

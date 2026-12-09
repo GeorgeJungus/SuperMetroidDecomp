@@ -13,22 +13,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Validates an installed overread document and builds the Samus overread services from it (#1474).</summary>
 internal static partial class SamusOverreadServicesReader
 {
-    /// <summary>Every story event by its name.</summary>
-    internal static readonly IReadOnlyDictionary<string, StoryEvent> StoryEventsByName =
-        Enum.GetValues<StoryEvent>().ToDictionary(storyEvent => StoryEventKeys.Installed.Of(storyEvent), StringComparer.Ordinal);
-
-    /// <summary>Every item location by its name.</summary>
-    internal static readonly IReadOnlyDictionary<string, ItemLocation> ItemLocationsByName =
-        ItemLocationDefinitions.All.ToDictionary(location => location.Name, StringComparer.Ordinal);
-
-    /// <summary>Every locked door by its name.</summary>
-    internal static readonly IReadOnlyDictionary<string, LockedDoor> LockedDoorsByName =
-        LockedDoorDefinitions.All.ToDictionary(door => door.Name, StringComparer.Ordinal);
-
-    /// <summary>Every station the used-station record keeps, by its name.</summary>
-    internal static readonly IReadOnlyDictionary<string, LoadStation> UsedStationsByName =
-        LoadStationDefinitions.Usable.ToDictionary(station => station.Name, StringComparer.Ordinal);
-
     /// <summary>
     /// The step a cue value's frame of <paramref name="animation"/> reads, from its decoded kind and the values it names; a
     /// frame it names is a named frame of the animation.

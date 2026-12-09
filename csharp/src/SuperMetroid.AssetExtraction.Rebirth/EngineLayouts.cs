@@ -96,6 +96,12 @@ internal sealed partial class EngineLayouts
     private const string BlueCapsFile = "rooms/blue_caps.json";
 
     /// <summary>
+    /// Where every retail room's door blocks lead, which the room generator (tools/godot-rooms/generate_rooms.py) reads
+    /// to place each room's exits; the game reads none of it.
+    /// </summary>
+    private const string DoorBlocksFile = "rooms/door_blocks.json";
+
+    /// <summary>
     /// The terrain a Wave shot's scan past the room's ceiling finds where it lands halfway through a block: the end of
     /// that block's stored word and the start of the next one's, decoded once from the level-word codec (#4123).
     /// </summary>
@@ -303,6 +309,34 @@ internal sealed partial class EngineLayouts
         foreach ((string path, Layout layout) in _layouts.OrderBy(built => built.Key, StringComparer.Ordinal))
             caps[path] = layout.BlueCaps.DeepClone();
         _tree.WriteData(BlueCapsFile, caps);
+        WriteDoorBlocks();
+    }
+
+    /// <summary>
+    /// Writes where every retail room's door blocks lead in each level its states use (<see cref="DoorBlocksFile"/>): by
+    /// the room's, the level's and each exit's name, the blocks leading through the exit in rows from the top, each row
+    /// from the left.
+    /// </summary>
+    private void WriteDoorBlocks()
+    {
+        var rooms = new JsonObject();
+        foreach (IGrouping<RoomDefinition, RoomLevelUse> room in RoomDoorBlockFiles.RetailUses
+                     .GroupBy(use => use.Room).OrderBy(uses => uses.Key.Name, StringComparer.Ordinal))
+        {
+            var levels = new JsonObject();
+            foreach (RoomLevelUse use in room.OrderBy(use => use.Level.Name, StringComparer.Ordinal))
+            {
+                var exits = new JsonObject();
+                foreach (IGrouping<string, RoomDoorBlock> exit in _levels.DoorBlocks(use.Room, use.Level)
+                             .OrderBy(block => block.Block.Y).ThenBy(block => block.Block.X)
+                             .GroupBy(block => RoomDoorBlockFiles.NameOf(block.Exit))
+                             .OrderBy(blocks => blocks.Key, StringComparer.Ordinal))
+                    exits[exit.Key] = new JsonArray([.. exit.Select(block => (JsonNode)new JsonObject { ["x"] = (int)block.Block.X, ["y"] = (int)block.Block.Y })]);
+                levels[use.Level.Name] = exits;
+            }
+            rooms[room.Key.Name] = levels;
+        }
+        _tree.WriteData(DoorBlocksFile, new JsonObject { ["rooms"] = rooms });
     }
 
     /// <summary>The letter of a tile in a layout, given the first time the layout has that tile.</summary>

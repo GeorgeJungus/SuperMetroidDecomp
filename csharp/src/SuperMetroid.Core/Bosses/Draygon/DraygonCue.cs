@@ -10,17 +10,9 @@ internal abstract partial record DraygonCue
     {
     }
 
-    /// <summary>Carries out the reaction <paramref name="reactions"/> has to this draygon cue, through the case it is.</summary>
-    /// <param name="reactions">What its owner does on each case.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context);
-
     /// <summary>Starts an animation on each of the four parts: body, eye, tail and arms.</summary>
     internal sealed partial record StartPartAnimations(DraygonSegment Body, DraygonSegment Eye, DraygonSegment Tail, DraygonSegment Arms) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).StartPartAnimations(this, context);
     }
 
     /// <summary>
@@ -30,37 +22,26 @@ internal abstract partial record DraygonCue
     /// <param name="Facing">The way the eye faces.</param>
     internal sealed partial record TrackWithEye(HorizontalDirection Facing) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).TrackWithEye(this, context);
     }
 
     /// <summary>Shifts the body's picture against the body while the tail whips.</summary>
     internal sealed partial record ShiftBodyPicture(Offset16<RoomPixels> Shift) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).ShiftBodyPicture(this, context);
     }
 
     /// <summary>Queues a sound effect at normal priority.</summary>
     internal sealed partial record QueueSound(SoundEffectId Sound) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).QueueSound(this, context);
     }
 
     /// <summary>Spawns a dying-Draygon effect actor at a random point of the body.</summary>
     internal sealed partial record SpawnDyingEffect(RoomEffectActorKind Kind) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).SpawnDyingEffect(this, context);
     }
 
     /// <summary>Rests the tail and arms on their last frames.</summary>
     internal sealed partial record ParalyseTailAndArms : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).ParalyseTailAndArms(this, context);
-
         /// <summary>The cue's only value.</summary>
         internal static ParalyseTailAndArms Instance { get; } = new();
     }
@@ -68,9 +49,6 @@ internal abstract partial record DraygonCue
     /// <summary>Makes the body ignore Samus collision.</summary>
     internal sealed partial record SetBodyIntangible : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).SetBodyIntangible(this, context);
-
         /// <summary>The cue's only value.</summary>
         internal static SetBodyIntangible Instance { get; } = new();
     }
@@ -80,17 +58,11 @@ internal abstract partial record DraygonCue
     {
         /// <summary>The cue's only value.</summary>
         internal static ReleaseSamus Instance { get; } = new();
-
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).ReleaseSamus(this, context);
     }
 
     /// <summary>Applies a tail whip's hit to a grabbed Samus.</summary>
     internal sealed partial record TailWhipHit : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).TailWhipHit(this, context);
-
         /// <summary>The cue's only value.</summary>
         internal static TailWhipHit Instance { get; } = new();
     }
@@ -98,7 +70,5 @@ internal abstract partial record DraygonCue
     /// <summary>Spawns a goop projectile.</summary>
     internal sealed partial record SpawnGoop(HorizontalDirection Direction) : DraygonCue
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(DraygonCueReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).SpawnGoop(this, context);
     }
 }

@@ -35,12 +35,6 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// <summary>Zero turns: the sine wave's zero angle.</summary>
     public static RotationAngle Zero { get; } = FromSteps(0);
 
-    /// <summary>The finest turn past none: a 256th of a step (#2555).</summary>
-    public static RotationAngle FinestTurn { get; } = new(1);
-
-    /// <summary>One eighth of a turn on from <see cref="Zero"/>: the turn between neighbouring compass directions.</summary>
-    public static RotationAngle EighthTurn { get; } = FromSteps(StepsPerTurn / 8);
-
     /// <summary>One quarter turn on from <see cref="Zero"/>: where the sine wave peaks.</summary>
     public static RotationAngle QuarterTurn { get; } = FromSteps(StepsPerTurn / 4);
 
@@ -69,14 +63,8 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
         new(checked((ushort)Ensure.BetweenInclusive(0, StepsPerTurn * FractionsPerStep - 1,
             PowerOfTwoFraction.InFinestUnits(numerator, denominator, FractionsPerStep))));
 
-    /// <summary>The angle halfway through whole step <paramref name="step"/>: the step with half a step's fraction.</summary>
-    public static RotationAngle MiddleOfStep(TrigonometryAngle step) => FromSteps(step.RawValue, FractionsPerStep / 2);
-
     /// <summary>The angle a computation in 256ths of a step lands on: past a full turn, or below zero, it continues around the circle.</summary>
     public static RotationAngle NormalizeRaw(int rawValue) => new(unchecked((ushort)rawValue));
-
-    /// <summary>The angle a computation in whole steps lands on, continuing around the circle past a full turn or below zero, with no fraction.</summary>
-    public static RotationAngle WrappedSteps(int steps) => NormalizeRaw(steps * FractionsPerStep);
 
     /// <summary>Turns the angle by <paramref name="delta"/> 256ths of a step, continuing around the circle.</summary>
     internal RotationAngle AddRaw(int delta) => NormalizeRaw(RawValue + delta);
@@ -87,34 +75,8 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// </summary>
     internal RotationAngle TurnedByFractionsOfStep(int fractionsOfStep) => NormalizeRaw(RawValue + fractionsOfStep);
 
-    /// <summary>
-    /// The angle turned by <paramref name="speed"/>'s whole steps alone (#2555), keeping its own fraction, as a turn that
-    /// steps an angle by whole steps leaves the speed's fraction to accumulate in the speed.
-    /// </summary>
-    public RotationAngle TurnedByWholeStepsOf(AngularSpeed speed) => TurnedBySteps(speed.WholeSteps);
-
-    /// <summary>
-    /// The angle turned on by <paramref name="turn"/> <paramref name="times"/> times (#2555), continuing around the circle
-    /// past a full turn.
-    /// </summary>
-    /// <param name="turn">The turn each time takes.</param>
-    /// <param name="times">How many times, zero or more.</param>
-    public RotationAngle TurnedBy(RotationAngle turn, int times) => AddRaw(checked(turn.RawValue * Ensure.AtLeastZero(times)));
-
-    /// <summary>
-    /// The angle with its whole steps replaced by <paramref name="other"/>'s and its own fraction of a step kept (#2555),
-    /// as a beam held at its full width keeps the part of a step its widening had reached.
-    /// </summary>
-    public RotationAngle WithWholeStepsOf(RotationAngle other) => new((ushort)(other.Steps * FractionsPerStep + RawValue % FractionsPerStep));
-
     /// <summary>Turns the angle by <paramref name="steps"/> whole steps, keeping its fraction, continuing around the circle.</summary>
     public RotationAngle TurnedBySteps(int steps) => AddRaw(steps * FractionsPerStep);
-
-    /// <summary>
-    /// The angle turned one update's worth at <paramref name="speed"/>, its fraction carrying into its whole steps and the
-    /// result going on round the turn past either end.
-    /// </summary>
-    public RotationAngle TurnedBy(AngularSpeed speed) => TurnedByFractionsOfStep(speed.FractionsOfStep);
 
     /// <summary>
     /// The turn from <paramref name="origin"/> to this angle the shorter way round, in 256ths of a step, -32768 through
@@ -129,13 +91,6 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// <param name="sectors">The number of arcs the turn divides into, 1 through <see cref="StepsPerTurn"/>.</param>
     public int Sector(int sectors) =>
         Steps * Ensure.BetweenInclusive(1, StepsPerTurn, sectors) / StepsPerTurn;
-
-    /// <summary>
-    /// The turn split into <paramref name="parts"/> equal arcs: one arc, rounded back to a whole 256th of a step, as a
-    /// turn made a share at a time, or the point halfway along an arc, is formed.
-    /// </summary>
-    /// <param name="parts">The number of equal arcs, at least one.</param>
-    public RotationAngle DividedBy(int parts) => new((ushort)(RawValue / Ensure.BetweenInclusive(1, int.MaxValue, parts)));
 
     /// <summary>The angle turned on by <paramref name="turn"/>, continuing around the circle past a full turn.</summary>
     public static RotationAngle operator +(RotationAngle angle, RotationAngle turn) => angle.AddRaw(turn.RawValue);

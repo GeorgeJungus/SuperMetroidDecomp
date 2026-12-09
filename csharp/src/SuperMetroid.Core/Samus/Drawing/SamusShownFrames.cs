@@ -51,23 +51,6 @@ public sealed partial class SamusShownFrames
             frames.TryGetValue(frame, out picture);
     }
 
-    /// <summary>The picture frame the body draws for <paramref name="pose"/> at animation frame <paramref name="frame"/>.</summary>
-    /// <exception cref="InvalidOperationException">No path of the game shows that frame.</exception>
-    internal SamusAnimationFrame PictureFrame(SamusPoseId pose, SamusAnimationFrame frame) =>
-        TryPictureFrame(pose, frame, out SamusAnimationFrame picture)
-            ? picture
-            : throw new InvalidOperationException($"Samus's body cannot show pose {pose} at animation frame {frame}: no path of the game reaches it.");
-
-    /// <summary>
-    /// The picture frame the body draws for <paramref name="samus"/>: her pose at her animation frame as the pose's animation
-    /// reads it (<see cref="SamusState.AnimationFrameOf"/>).
-    /// </summary>
-    /// <exception cref="InvalidOperationException">No path of the game shows her pose, or that frame of it.</exception>
-    internal SamusAnimationFrame PictureFrame(SamusState samus) =>
-        pictureFrames.TryGetValue(Ensure.NotNull(samus).Pose, out IReadOnlyDictionary<SamusAnimationFrame, SamusAnimationFrame>? frames) && frames.Count > 0
-            ? PictureFrame(samus.Pose, samus.AnimationFrameOf(samus.Pose))
-            : throw new InvalidOperationException($"Samus's body cannot show pose {samus.Pose}: no path of the game gives it to her.");
-
     /// <summary>The picture frames of <paramref name="pose"/>, in its animation's order: the frames the pose shows as their own pictures.</summary>
     internal IEnumerable<SamusAnimationFrame> Pictures(SamusPoseId pose) =>
         pictureFrames.TryGetValue(pose, out IReadOnlyDictionary<SamusAnimationFrame, SamusAnimationFrame>? frames)

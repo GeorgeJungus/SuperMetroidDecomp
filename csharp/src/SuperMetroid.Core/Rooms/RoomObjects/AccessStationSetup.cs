@@ -9,7 +9,4 @@ internal sealed partial record AccessStationSetup(StationAccessRule Station) : R
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.AccessStations[Station];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpAccessStation(Station);
 }

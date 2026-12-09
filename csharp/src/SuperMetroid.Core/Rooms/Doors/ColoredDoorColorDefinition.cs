@@ -12,6 +12,4 @@ namespace SuperMetroid.Core.Rooms.Doors;
 /// <param name="Paint">The paint the cap's closed and opening images show.</param>
 internal sealed partial record ColoredDoorColorDefinition(ImmutableHashSet<SamusProjectileFamily> CountedShots, int HitsToOpen, DoorCapPaint Paint)
 {
-    /// <summary>Whether a shot of <paramref name="family"/> counts as a hit on a cap of this colour.</summary>
-    internal bool Counts(SamusProjectileFamily family) => CountedShots.Contains(family);
 }

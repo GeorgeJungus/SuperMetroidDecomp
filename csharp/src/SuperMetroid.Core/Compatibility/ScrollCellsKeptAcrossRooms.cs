@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// them the cells its load writes after its screens (<see cref="ScrollCellsPastRoomScreens{TCell}"/>). A room whose scroll data is the
 /// implicit layout writes only its own width-by-height cells, so every cell past them keeps what an earlier room, its
 /// scroll triggers, doors or enemies left there. A scroll check past the fifty cells reads the stored explored maps
-/// (<see cref="StoredExploredMaps{TArea}"/>). The camera's scroll-boundary checks read a cell past the room's own at the
+/// (<c>StoredExploredMaps&lt;TArea&gt;</c>). The camera's scroll-boundary checks read a cell past the room's own at the
 /// room's bottom and right edges, so a cell an earlier room left decides whether the camera keeps following Samus or
 /// stops at the edge.
 /// </summary>
@@ -30,79 +30,9 @@ public sealed partial class ScrollCellsKeptAcrossRooms<TCell, TArea>
     /// <summary>Every kept cell, by its place in the rows of the room being played.</summary>
     private readonly TCell[] _cells;
 
-    /// <summary>The session's stored explored maps, which a check past every cell reads.</summary>
-    private readonly StoredExploredMaps<TArea> _storedExploredMaps;
-
-    /// <summary>What a run of a stored map with no explored cell reads as: a cleared cell.</summary>
-    private readonly TCell _cleared;
-
-    /// <summary>What a run of a stored map whose only explored cell is its last reads as.</summary>
-    private readonly TCell _onlyLastCellExplored;
-
-    /// <summary>What a run of a stored map with any other exploration reads as.</summary>
-    private readonly TCell _otherwiseExplored;
-
-    /// <summary>Starts with every cell cleared, as power-on leaves them.</summary>
-    /// <param name="count">How many cells the game keeps.</param>
-    /// <param name="cleared">The state of a cleared cell, which a stored-map run with no explored cell also reads as.</param>
-    /// <param name="storedExploredMaps">The session's stored explored maps, which a check past every cell reads.</param>
-    /// <param name="onlyLastCellExplored">What a stored-map run whose only explored cell is its last reads as.</param>
-    /// <param name="otherwiseExplored">What a stored-map run with any other exploration reads as.</param>
-    public ScrollCellsKeptAcrossRooms(int count, TCell cleared, StoredExploredMaps<TArea> storedExploredMaps,
-        TCell onlyLastCellExplored, TCell otherwiseExplored)
-    {
-        if (count <= 0)
-            throw new ArgumentOutOfRangeException(nameof(count), count, "The game keeps at least one scroll cell.");
-        _cells = new TCell[count];
-        Array.Fill(_cells, cleared);
-        _cleared = cleared;
-        _storedExploredMaps = Ensure.NotNull(storedExploredMaps);
-        _onlyLastCellExplored = onlyLastCellExplored;
-        _otherwiseExplored = otherwiseExplored;
-    }
-
-    /// <summary>How many cells the game keeps.</summary>
-    public int Count => _cells.Length;
-
-    /// <summary>Loads every kept cell, as an explicit scroll table's load does.</summary>
-    /// <param name="cells">One state for every kept cell, in order.</param>
-    /// <exception cref="ArgumentException">The table does not hold one state for every kept cell.</exception>
-    public void LoadAll(IReadOnlyList<TCell> cells)
-    {
-        Ensure.NotNull(cells);
-        if (cells.Count != _cells.Length)
-            throw new ArgumentException($"An explicit scroll table holds all {_cells.Length} kept cells.", nameof(cells));
-        for (int cell = 0; cell < _cells.Length; cell++)
-            _cells[cell] = cells[cell];
-    }
-
-    /// <summary>The state of kept cell <paramref name="cell"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The cell lies outside the kept cells.</exception>
-    public TCell Read(int cell) => _cells[KeptCell(cell)];
-
     /// <summary>Sets kept cell <paramref name="cell"/> to <paramref name="state"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The cell lies outside the kept cells.</exception>
     public void Write(int cell, TCell state) => _cells[KeptCell(cell)] = state;
-
-    /// <summary>The cell a camera check reads for each reading of a run of the stored explored maps.</summary>
-    private IdentityTable<StoredExploredMaps<TArea>.RunReading, TCell> CellsRead => field ??= new(new Dictionary<StoredExploredMaps<TArea>.RunReading, TCell>
-    {
-        [StoredExploredMaps<TArea>.RunReading.NothingExplored] = _cleared,
-        [StoredExploredMaps<TArea>.RunReading.OnlyLastCellExplored] = _onlyLastCellExplored,
-        [StoredExploredMaps<TArea>.RunReading.OtherwiseExplored] = _otherwiseExplored,
-    });
-
-    /// <summary>
-    /// What a camera check reads at <paramref name="cell"/>: a kept cell, or, past every kept cell, the run of the stored
-    /// explored maps it lands on.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The cell is negative, or lies past every stored map.</exception>
-    public TCell ReadForCamera(int cell)
-    {
-        if (Ensure.AtLeastZero(cell) < _cells.Length)
-            return _cells[cell];
-        return CellsRead[_storedExploredMaps.ReadPastScrollCells(cell - _cells.Length)];
-    }
 
     /// <summary>Requires <paramref name="cell"/> to be a kept cell.</summary>
     private int KeptCell(int cell) =>

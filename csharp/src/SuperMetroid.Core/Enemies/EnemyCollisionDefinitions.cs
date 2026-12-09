@@ -19,19 +19,6 @@ internal static partial class EnemyCollisionDefinitions
     /// <summary>The damage a Pseudo Screw contact deals an enemy, before the enemy's Pseudo Screw vulnerability.</summary>
     internal const int PseudoScrewContactDamage = 200;
 
-    /// <summary>The updates an enemy a shot freezes in a Norfair room stays frozen.</summary>
-    internal const int NorfairFreezeUpdates = 300;
-
-    /// <summary>
-    /// The areas whose rooms keep a shot's freeze for a length of their own, with that length: Norfair's; every other area's
-    /// rooms keep it <see cref="FreezeUpdates"/>.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<SuperMetroid.Core.Progression.AreaId, int> FreezeUpdatesByArea =
-        new Dictionary<SuperMetroid.Core.Progression.AreaId, int>
-        {
-            [SuperMetroid.Core.Progression.AreaId.Norfair] = NorfairFreezeUpdates,
-        };
-
     /// <summary>The updates an enemy a shot freezes in a room of any other area stays frozen.</summary>
     internal const int FreezeUpdates = 400;
 
@@ -47,26 +34,8 @@ internal static partial class EnemyCollisionDefinitions
     /// </summary>
     internal const int WeaponHurtFlashExtension = 8;
 
-    /// <summary>
-    /// The hurt flash's updates still to run from which an enemy stays hurt; the enemy pass ends the hurt state
-    /// once fewer remain.
-    /// </summary>
-    internal const int HurtStateMinimumFlashUpdates = 8;
-
     /// <summary>The updates Samus is invincible after an enemy's touch hurts her.</summary>
     internal const int SamusTouchInvincibilityUpdates = 96;
-
-    /// <summary>
-    /// The updates Samus is invincible after an enemy projectile's touch hurts her (#1847): every projectile gives the
-    /// same protection.
-    /// </summary>
-    internal const int SamusProjectileHitInvincibilityUpdates = 96;
-
-    /// <summary>
-    /// How far below Samus's centre the test of her standing on an enemy reckons her, in pixels: her centre must lie
-    /// more than this far above the enemy's for her to stand on it.
-    /// </summary>
-    internal const int SamusStandingBias = 3;
 
     /// <summary>The updates of knockback an enemy's or an enemy projectile's touch requests for Samus.</summary>
     internal const int SamusTouchKnockbackUpdates = 5;

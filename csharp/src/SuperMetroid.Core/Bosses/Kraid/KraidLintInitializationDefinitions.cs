@@ -5,7 +5,7 @@ internal static partial class KraidLintInitializationDefinitions
 {
     /// <summary>
     /// The updates of the lints' first phase waits once Kraid grows, the top's, the middle's and the bottom's: each lint is
-    /// produced on its wait's last update (<see cref="KraidLintPhase.Produce"/>).
+    /// produced on its wait's last update (<c>KraidLintPhase.Produce</c>).
     /// Each lint's delay is its own, top latest and bottom soonest.
     /// </summary>
     internal static readonly IdentityTable<KraidLintPart, int> InitialDelays = new(new Dictionary<KraidLintPart, int>

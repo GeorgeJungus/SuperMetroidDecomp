@@ -8,6 +8,4 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </summary>
 internal interface IRoomObjectFamilyPictures
 {
-    /// <summary>Each picture of the catalog's families, under the draw that shows it.</summary>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> Pictures { get; }
 }

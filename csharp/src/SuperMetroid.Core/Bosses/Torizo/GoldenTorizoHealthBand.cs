@@ -22,10 +22,6 @@ public sealed partial class GoldenTorizoHealthBand
     /// <summary>The band's name in its shades' names.</summary>
     public string Key { get; }
 
-    /// <summary>The band Golden Torizo is in at <paramref name="health"/>.</summary>
-    internal static GoldenTorizoHealthBand Of(int health) =>
-        GoldenTorizoHealthBandDefinitions.HighestFirst.First(band => health >= band.MinimumHealth);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

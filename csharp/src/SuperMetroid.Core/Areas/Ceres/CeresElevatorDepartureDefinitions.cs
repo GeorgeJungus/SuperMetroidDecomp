@@ -7,9 +7,6 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// </summary>
 internal static partial class CeresElevatorDepartureDefinitions
 {
-    /// <summary>The updates Samus holds on the elevator once she reaches it, before the station fades to black.</summary>
-    internal const int DepartureHoldFrames = 60;
-
     /// <summary>The room X, in whole pixels, just left of the trigger: Samus must stand right of it.</summary>
     internal const int LeftOfTriggerX = 112;
 

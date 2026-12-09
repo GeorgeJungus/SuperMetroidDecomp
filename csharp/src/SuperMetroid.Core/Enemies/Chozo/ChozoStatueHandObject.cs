@@ -43,14 +43,6 @@ public sealed partial class ChozoStatueHandObject
         static _ => new TerrainChangeObject(ChozoStatueObjectDefinitions.WreckedShipHand),
         spawn => ChozoStatueObjects.WriteChozoBlock(spawn.Level, spawn.Block, RoomCollisionType.SpecialBlock, ChozoStatueRoomDefinitions.WreckedShipHandBehavior));
 
-    /// <summary>Creates the room object's behaviour for <paramref name="spawn"/>.</summary>
-    /// <param name="spawn">The statue's room objects, which the Lower Norfair hand reports to, the room's blocks and the object's block.</param>
-    internal RoomObjectBehaviour Create(ChozoStatueObjectSpawn spawn) => _create(spawn);
-
-    /// <summary>Runs the setup of <paramref name="spawn"/> on the object's block once it is placed.</summary>
-    /// <param name="spawn">The statue's room objects, the room's blocks and the object's block.</param>
-    internal void SetUp(ChozoStatueObjectSpawn spawn) => _setUp(spawn);
-
     /// <summary>Names the object.</summary>
     public override string ToString() => _name;
 }

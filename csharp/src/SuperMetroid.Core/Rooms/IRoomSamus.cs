@@ -11,9 +11,6 @@ public interface IRoomSamus
     /// <summary>Samus's position in the room.</summary>
     FixedPosition<RoomPixels> Position { get; set; }
 
-    /// <summary>Samus's collision half-extents.</summary>
-    Extent16<RoomPixels> Radius { get; }
-
     /// <summary>Current energy.</summary>
     int Health { get; set; }
 
@@ -59,9 +56,6 @@ public interface IRoomSamus
     /// <summary>Clears the beam's charge count, as a Varia or Gravity Suit's pickup does (#1577).</summary>
     void ClearBeamCharge();
 
-    /// <summary>The remaining invincibility frames.</summary>
-    WrappingCountdown InvincibilityTimer { get; set; }
-
     /// <summary>The controls stations lock and release.</summary>
     IRoomSamusControl Control { get; }
 
@@ -70,11 +64,4 @@ public interface IRoomSamus
 
     /// <summary>Whether Samus is running at speed-boosting speed.</summary>
     bool IsActivelySpeedBoosting { get; }
-
-    /// <summary>Turns Samus to face forward, as a save station centres her.</summary>
-    void FaceForward();
-
-    /// <summary>Takes periodic damage, as a chewing plant or a heated room deals it, through the fractional periodic-damage path.</summary>
-    /// <param name="damage">The energy the damage takes, in whole energy and a fraction of one.</param>
-    void TakePeriodicDamage(EnergyAmount damage);
 }

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// its room object leaves the room, and which shots set it off. A green trigger takes only Super Missiles, a red one
 /// Missiles or Super Missiles, a blue one anything but a Power Bomb; the left yellow trigger takes only a Power Bomb, and
 /// the right one, the opposite, anything but. Only a blue trigger turns a shot away without a sound. Its setup makes the
-/// block on the trigger's own side shootable (<see cref="GateObjects.SetupDownwardGateShotBlock"/>).
+/// block on the trigger's own side shootable (<c>GateObjects.SetupDownwardGateShotBlock</c>).
 /// </summary>
 internal static partial class DownwardGateTriggerDefinitions
 {

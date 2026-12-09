@@ -13,8 +13,4 @@ internal sealed partial class GoldenTorizoVariant()
         EncounterArtwork.GoldenTorizo, TorizoLookKind.GoldenInitial,
         GoldenTorizoCodeDefinitions.Code, TorizoDecisionDefinitions.GoldenFirstAttackMissiles)
 {
-    /// <summary>Golden Torizo walks on by the choice's walk.</summary>
-    /// <param name="alternate">The choice's walk.</param>
-    internal override AnimationContinuation<TorizoBodySegment>? WalkOnFromLanding(TorizoAnimation alternate) =>
-        TorizoAnimations.ContinueWith(alternate);
 }

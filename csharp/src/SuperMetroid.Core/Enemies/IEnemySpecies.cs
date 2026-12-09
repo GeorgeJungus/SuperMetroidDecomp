@@ -8,8 +8,4 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 internal interface IEnemySpecies
 {
-    /// <summary>Clears the species' per-frame publications at the start of an enemy frame.</summary>
-    void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-    }
 }

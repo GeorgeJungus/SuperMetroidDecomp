@@ -16,13 +16,6 @@ internal sealed partial class CeresFallingTiles
     /// <summary>The enemy sound queue a tile's fall sounds in.</summary>
     private readonly EnemyAudioQueue _audio;
 
-    /// <summary>Binds the tiles to the loaded room, its enemy projectiles and the enemy sound queue.</summary>
-    internal CeresFallingTiles(EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
-    {
-        _projectiles = projectiles;
-        _audio = audio;
-    }
-
     /// <summary>
     /// The Ceres falling tiles, light and dark (#1760): each falls under gravity until it strikes the room, where it
     /// raises dust and sounds its fall.

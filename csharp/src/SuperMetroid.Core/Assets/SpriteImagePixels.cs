@@ -10,5 +10,5 @@ namespace SuperMetroid.Core.Assets;
 /// whose pixels of one colour recolour differently under some shade; null where every pixel of a colour recolours alike.</param>
 /// <param name="Blending">Whether each pixel blends with what lies behind it when drawn as a sprite, in reading order, for a
 /// sheet with a picture that blends in some pixels and not others; null where every picture blends wholly or not at all
-/// (<see cref="SpriteSheetFrame.Blends"/>).</param>
+/// (<c>SpriteSheetFrame.Blends</c>).</param>
 public sealed partial record SpriteImagePixels(RgbaPixel[] Pixels, int[]? RecolourRegions, bool[]? Blending);

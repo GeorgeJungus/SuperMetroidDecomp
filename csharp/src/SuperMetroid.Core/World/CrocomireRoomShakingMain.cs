@@ -11,13 +11,6 @@ internal sealed partial class CrocomireRoomShakingMain(CrocomireEnemyState croco
     /// <summary>The room's Crocomire.</summary>
     private readonly CrocomireEnemyState _crocomire = Ensure.NotNull(crocomire);
 
-    /// <inheritdoc/>
-    public RoomMainOutcome Run(RoomMainUpdate update)
-    {
-        Rumble(_crocomire, Ensure.NotNull(update).BackgroundScroll);
-        return RoomMainOutcome.None;
-    }
-
     /// <summary>Crocomire's room shaking while his comeback hides the wall.</summary>
     /// <param name="crocomire">The room's Crocomire.</param>
     /// <param name="layers">Where the layers stand, whose foreground view the rumble shakes.</param>

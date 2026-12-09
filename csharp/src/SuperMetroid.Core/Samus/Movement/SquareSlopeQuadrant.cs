@@ -29,9 +29,6 @@ public readonly partial record struct SquareSlopeQuadrant
     /// <summary>The quarter beside this one in the same row.</summary>
     public SquareSlopeQuadrant OtherColumn => this with { Column = Opposite(Column) };
 
-    /// <summary>The quarter above or below this one in the same column.</summary>
-    public SquareSlopeQuadrant OtherRow => this with { Row = Opposite(Row) };
-
     /// <summary>The column half room pixel <paramref name="x"/> lies in: the right one in the block's second half.</summary>
     public static SquareSlopeColumnHalf ColumnFor(int x) =>
         RoomGridConversions.InSecondHalfOfBlock(x) ? SquareSlopeColumnHalf.Right : SquareSlopeColumnHalf.Left;

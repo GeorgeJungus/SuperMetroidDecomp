@@ -12,7 +12,4 @@ public sealed partial class ElapsedUpdates
 
     /// <summary>Counts one update.</summary>
     internal void Count() => Age++;
-
-    /// <summary>Begins the count again from none.</summary>
-    internal void Restart() => Age = 0;
 }

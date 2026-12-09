@@ -263,10 +263,6 @@ internal static partial class TorizoProjectileAnimations
         P.EyeBeamWallImpact, P.EyeBeamFloorFlames),
         P.EyeBeam);
 
-    /// <summary>A cue's continuation into <paramref name="animation"/>, from its start.</summary>
-    internal static AnimationContinuation<TorizoProjectileSegment> ContinueWith(TorizoProjectileSegment animation) =>
-        new(StartingAt[animation], AnimationPlace.StartOfAnimation);
-
     /// <summary>
     /// A low-health drool that forms unseen for two updates before it is released and falls, holding its falling pose: one of
     /// the drools <see cref="TorizoRandomDefinitions.LowHealthDroolForm"/> chooses among.

@@ -3,18 +3,15 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 /// <summary>
 /// One of the phases of the heat pulse a heated Norfair room glows in (#1598): the room's heat glow publishes each
 /// phase as it shows that phase's look, and Samus's heat shimmer follows the published phase, restarting her suit's pulse
-/// at the same phase's look. Phases run from <see cref="First"/> up and round again (<see cref="InOrder"/>).
+/// at the same phase's look. Phases run from <c>First</c> up and round again (<see cref="InOrder"/>).
 /// </summary>
 public readonly partial record struct HeatPhase
 {
     /// <summary>The phases the heat pulse has.</summary>
     public const int Count = 16;
 
-    /// <summary>The phase the pulse starts at, and the one the session holds before any room publishes a phase.</summary>
-    public static HeatPhase First => InOrder[0];
-
     /// <summary>
-    /// Every phase, in the order the heat pulse shows their looks, from <see cref="First"/> (#2366), each with the frame of
+    /// Every phase, in the order the heat pulse shows their looks, from <c>First</c> (#2366), each with the frame of
     /// the pulse that shows its look and the updates the pulse shows it for: longest at the coolest and quickest between.
     /// </summary>
     internal static IReadOnlyList<HeatPhase> InOrder { get; } =

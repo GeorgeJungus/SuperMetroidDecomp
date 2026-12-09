@@ -1,1 +1,0 @@
-[assembly: SuperMetroid.Core.StateGraphAssembly]

@@ -35,9 +35,6 @@ public static partial class WrappingCounter
     /// <param name="value">The count, 0 through 65535.</param>
     public static int DecrementCount(int value) => (Ensure.BetweenInclusive(0, ushort.MaxValue, value) - 1) & ushort.MaxValue;
 
-    /// <summary>Adds one to a count of 0 through 65535; a count at 65535 continues from zero.</summary>
-    public static int IncrementCount(int value) => (Ensure.BetweenInclusive(0, ushort.MaxValue, value) + 1) & ushort.MaxValue;
-
     /// <summary>
     /// Adds <paramref name="step"/> to a count of 0 through 65535: a count stepped past 65535 (for example a colour cycle
     /// a wrapping decrement left at the top) continues from the bottom instead of growing past its range.
@@ -62,14 +59,4 @@ public static partial class WrappingCounter
     /// </summary>
     /// <param name="value">The count, 0 through 65535.</param>
     public static bool ReadsBelowZero(int value) => Ensure.BetweenInclusive(0, ushort.MaxValue, value) > short.MaxValue;
-
-    /// <summary>
-    /// Whether <paramref name="value"/> is behind <paramref name="limit"/> as the game compares two counts: by the sign
-    /// of their difference, so a value up to 32768 below the limit is behind it, and one that has run 32768 or more past
-    /// the limit (or a count that wrapped from zero to a large one) reads as behind it again.
-    /// </summary>
-    /// <param name="value">The count compared, 0 through 65535.</param>
-    /// <param name="limit">The count it is compared with, 0 through 65535.</param>
-    public static bool IsBehind(int value, int limit) =>
-        unchecked((short)(Ensure.BetweenInclusive(0, ushort.MaxValue, value) - Ensure.BetweenInclusive(0, ushort.MaxValue, limit))) < 0;
 }

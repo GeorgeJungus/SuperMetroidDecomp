@@ -12,12 +12,4 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 internal interface IEnemyProjectileBranchingCues<TSegment, in TCue>
     where TSegment : struct
 {
-    /// <summary>
-    /// Carries out <paramref name="cue"/>, published on the context's projectile, returning where the play continues, or
-    /// null to run on.
-    /// </summary>
-    /// <param name="context">The projectile, Samus and the camera of the pass running the animation.</param>
-    /// <param name="cue">The cue the animation published.</param>
-    /// <param name="pastCue">Where the play stands just past the cue.</param>
-    AnimationContinuation<TSegment>? RunCue(EnemyProjectileCueContext context, TCue cue, AnimationPlayback<TSegment> pastCue);
 }

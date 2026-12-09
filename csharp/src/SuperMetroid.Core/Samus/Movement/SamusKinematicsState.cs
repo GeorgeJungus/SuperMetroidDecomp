@@ -21,13 +21,6 @@ public sealed partial class SamusKinematicsState
     /// </summary>
     internal Dictionary<SamusCollisionDirection, ISolidEnemy> SolidEnemyContactsByDirection { get; } = [];
 
-    /// <summary>
-    /// The solid enemy Samus's latest wall jump launched from, which the next enemy pass shakes. Each wall-jump check
-    /// withdraws a waiting launch before it looks for a new one; it names an enemy of the room it was made in, which
-    /// withdraws it when it unloads.
-    /// </summary>
-    internal WallJumpLaunchShake<ISolidEnemy> WallJumpLaunch { get; } = new();
-
     /// <summary>Constructs kinematics with no owner, for block collision that moves no Samus.</summary>
     public SamusKinematicsState()
     {
@@ -63,22 +56,12 @@ public sealed partial class SamusKinematicsState
     public IReadOnlyList<SolidEnemyCollisionBody> InteractiveEnemies { get; set; } =
         Array.Empty<SolidEnemyCollisionBody>();
 
-    /// <summary>The solid enemies Samus met moving in any direction since the enemy pass last cleared them.</summary>
-    public IEnumerable<ISolidEnemy> SolidEnemyContacts => SolidEnemyContactsByDirection.Values;
-
     /// <summary>
     /// Room position, to a fraction of a pixel.
     /// Collision deliberately overwrites the whole pixels or the fraction on their own (a right wall puts Samus at the
     /// largest fraction of her pixel), which the operations on each part preserve.
     /// </summary>
     public FixedPosition<RoomPixels> Position { get; set; }
-
-    /// <summary>
-    /// The displacement things outside Samus give her.
-    /// Enemy/room-object producers write it independently of Samus's own speeds;
-    /// it persists until its producer clears it, and Samus's movement neither consumes nor zeroes it.
-    /// </summary>
-    public FixedVector<RoomPixels> ExtraDisplacement { get; set; }
 
     /// <summary>
     /// Collision half-extents: X is always every pose's horizontal radius
@@ -92,18 +75,6 @@ public sealed partial class SamusKinematicsState
     /// </summary>
     public SamusVerticalVelocity VerticalVelocity { get; set; }
 
-    /// <summary>
-    /// Turns Samus at her apex (#2557): an upward speed that has passed zero becomes a stationary downward one on this same
-    /// update; it returns whether she turned.
-    /// </summary>
-    internal bool TurnAtApex()
-    {
-        if (!VerticalVelocity.HasPassedApex)
-            return false;
-        VerticalVelocity = SamusVerticalVelocity.FallFromRest;
-        return true;
-    }
-
     /// <summary>The gravity applied to vertical speed.</summary>
     public UnsignedSixteenSixteen YAcceleration { get; set; }
 
@@ -113,19 +84,6 @@ public sealed partial class SamusKinematicsState
     /// some distance ends.
     /// </summary>
     public bool PositionAdjustedBySlope { get; internal set; }
-
-    /// <summary>
-    /// Exclusive bottom collision boundary. Unlike the occupied bottom pixel returned by
-    /// the bottom-boundary check, this does not subtract one. It wraps in room space.
-    /// </summary>
-    public int BottomBoundary => TerrainScanEdges.Edge(Position.Y.Whole + Radius.Y);
-
-    /// <summary>
-    /// Bottom-centre occupied point: Samus's whole X and the last pixel row her collision box
-    /// covers, one above the exclusive bottom boundary, wrapping in room space.
-    /// </summary>
-    public Position16<RoomPixels> BottomPixel =>
-        new(Position.X.Whole, TerrainScanEdges.Edge(BottomBoundary - 1));
 
     /// <summary>A downward square-slope clip, or a horizontal move's alignment that adjusted her height, leaves her supported.</summary>
     internal void RestOnSlope() => PositionAdjustedBySlope = true;
@@ -142,26 +100,5 @@ public sealed partial class SamusKinematicsState
             SolidEnemyContactsByDirection.Remove(direction);
         else
             SolidEnemyContactsByDirection[direction] = solidEnemy;
-    }
-
-    /// <summary>Whether Samus met <paramref name="enemy"/> in any direction, as the corpses' wait for her contact tests.</summary>
-    internal bool DidCollideWithSolidEnemy(ISolidEnemy enemy)
-    {
-        Ensure.NotNull(enemy);
-        return SolidEnemyContactsByDirection.Values.Any(contact => ReferenceEquals(contact, enemy));
-    }
-
-    /// <summary>Forgets every direction's contact, as the end of the enemy pass does.</summary>
-    internal void ClearSolidEnemyCollisions() => SolidEnemyContactsByDirection.Clear();
-
-    /// <summary>
-    /// Forgets the enemies of a room that unloads (#1697, #1702): a waiting launch shake and every direction's contact
-    /// name enemies that leave with it. A door's source room runs its enemy pass, which clears the contacts, before the
-    /// destination loads; a game, demo or Ceres-to-Zebes load starts in a room none of whose enemies reads them.
-    /// </summary>
-    internal void ForgetUnloadedRoomEnemies()
-    {
-        WallJumpLaunch.Withdraw();
-        ClearSolidEnemyCollisions();
     }
 }

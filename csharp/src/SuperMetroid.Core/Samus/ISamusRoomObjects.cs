@@ -24,20 +24,8 @@ internal interface ISamusRoomObjects
     /// <summary>The save, map and refill stations Samus's collision touches.</summary>
     StationObjects Stations { get; }
 
-    /// <summary>The blue doors her shots and grapple open.</summary>
-    DoorObjects DoorObjects { get; }
-
-    /// <summary>The coloured gates her shots and grapple trigger.</summary>
-    GateObjects Gates { get; }
-
-    /// <summary>The Samus Eater plants Samus's inside-block reactions spawn.</summary>
-    SamusEaterObjects SamusEater { get; }
-
     /// <summary>The scroll triggers Samus touches.</summary>
     ScrollObjects Scrolls { get; }
-
-    /// <summary>Spawns room objects for breakable blocks struck by projectile impacts.</summary>
-    ProjectileTriggerObjects ProjectileTriggers { get; }
 
     /// <summary>Runs quicksand room objects, which take the room's room-object places.</summary>
     QuicksandObjects Quicksand { get; }

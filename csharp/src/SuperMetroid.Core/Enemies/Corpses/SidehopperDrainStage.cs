@@ -26,9 +26,6 @@ public readonly partial record struct SidehopperDrainStage
     internal static IReadOnlyList<SidehopperDrainStage> Shaded { get; } =
         [.. Enumerable.Range(LatchedOn.Stage + 1, Drained.Stage - LatchedOn.Stage).Select(stage => new SidehopperDrainStage(stage))];
 
-    /// <summary>Whether Baby Metroid has begun draining the victim.</summary>
-    internal bool HasBegun => this != Untouched;
-
     /// <summary>Whether the victim is fully drained.</summary>
     internal bool IsDrained => this == Drained;
 
@@ -40,10 +37,4 @@ public readonly partial record struct SidehopperDrainStage
     internal int ShadeStep => IsShaded
         ? Stage - LatchedOn.Stage - 1
         : throw new InvalidOperationException($"Drain stage {Stage} shows the colours of the Baby Metroid's room entry.");
-
-    /// <summary>The next stage of the drain, a step further on.</summary>
-    /// <exception cref="InvalidOperationException">The victim is already drained.</exception>
-    internal SidehopperDrainStage Next => IsDrained
-        ? throw new InvalidOperationException("A drained Sidehopper drains no further.")
-        : new(Stage + 1);
 }

@@ -14,22 +14,6 @@ public readonly partial record struct RidleyTailTurn : IComparable<RidleyTailTur
     /// <summary>The turn in steps of the turn, zero or more.</summary>
     public int Steps { get; }
 
-    /// <summary>No turn: a link given it does not swing.</summary>
-    public static RidleyTailTurn None => default;
-
-    /// <summary>A turn of <paramref name="steps"/> steps of the turn, zero or more.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The turn is negative.</exception>
-    public static RidleyTailTurn OfSteps(int steps) => new(steps);
-
-    /// <summary>The turn <paramref name="left"/> and <paramref name="right"/> make together.</summary>
-    public static RidleyTailTurn operator +(RidleyTailTurn left, RidleyTailTurn right) => new(checked(left.Steps + right.Steps));
-
-    /// <summary>Whether <paramref name="left"/> turns less than <paramref name="right"/>.</summary>
-    public static bool operator <(RidleyTailTurn left, RidleyTailTurn right) => left.CompareTo(right) < 0;
-
-    /// <summary>Whether <paramref name="left"/> turns more than <paramref name="right"/>.</summary>
-    public static bool operator >(RidleyTailTurn left, RidleyTailTurn right) => left.CompareTo(right) > 0;
-
     /// <inheritdoc />
     public int CompareTo(RidleyTailTurn other) => Steps.CompareTo(other.Steps);
 

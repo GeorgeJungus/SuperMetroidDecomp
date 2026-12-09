@@ -49,14 +49,6 @@ public sealed partial class ChozoStatueRoomObject
         static _ => new TerrainChangeObject(ChozoStatueObjectDefinitions.CrumblePlug),
         spawn => spawn.Level.SetTerrain(spawn.Block, ChozoStatueObjects.CrumblePlugAir(CrumblePlugLeftBlock.Spawn.AtFixedBlock)));
 
-    /// <summary>
-    /// A plug crumbling under the walking statue's footstep: its spawn at the block the footstep found makes the block
-    /// air, showing the picture a spawn at a found block leaves (<see cref="CrumblePlugLeftBlock"/>).
-    /// </summary>
-    public static ChozoStatueRoomObject PlugCrumbleUnderFootstep { get; } = new(nameof(PlugCrumbleUnderFootstep),
-        static _ => new TerrainChangeObject(ChozoStatueObjectDefinitions.CrumblePlug),
-        spawn => spawn.Level.SetTerrain(spawn.Block, ChozoStatueObjects.CrumblePlugAir(CrumblePlugLeftBlock.Spawn.AtFoundBlock)));
-
     /// <summary>Creates the room object's behaviour for <paramref name="spawn"/>.</summary>
     /// <param name="spawn">The statue's room objects, which the Lower Norfair hand reports to, the room's blocks and the object's block.</param>
     internal RoomObjectBehaviour Create(ChozoStatueObjectSpawn spawn) => _create(spawn);

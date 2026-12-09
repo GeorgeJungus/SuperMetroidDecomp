@@ -12,7 +12,4 @@ internal sealed partial class DustExplosionProjectileAnimation
         : base(animation, DustExplosionProjectileAnimations.StartingAt[animation], EnemyProjectileCueRunners.Common<DustExplosionAnimation>())
     {
     }
-
-    /// <inheritdoc/>
-    private protected override IUnpausedAnimationPlay<DustExplosionAnimation, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => DustExplosionProjectileAnimations.Segments;
 }

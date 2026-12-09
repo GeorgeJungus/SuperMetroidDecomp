@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// Every authored pose of Samus's (#2323, #2506): the way it faces, how she moves in it, what it falls back to with no
 /// input, the animation it plays, the input list that chooses her next pose from it, its vertical collision radius, what it
 /// does with the arm cannon, and how far above her centre its shots and Grapple start. The setups the poses name of their own
-/// are <see cref="SamusPoseNoTransitionSetupDefinitions"/>.
+/// are <c>SamusPoseNoTransitionSetupDefinitions</c>.
 /// </summary>
 /// <remarks>
 /// The drained poses' shots would start below her centre (#1928); they cannot shoot or fire the Grapple, so

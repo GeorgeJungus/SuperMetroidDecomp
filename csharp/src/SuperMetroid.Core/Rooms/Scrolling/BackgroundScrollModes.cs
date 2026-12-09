@@ -6,7 +6,4 @@ namespace SuperMetroid.Core.Rooms.Scrolling;
 /// <param name="Source">Whether the background shows the room's level background or what its owner places there.</param>
 public readonly partial record struct BackgroundScrollModes(BackgroundAxisScroll Horizontal, BackgroundAxisScroll Vertical, RoomBackgroundSource Source)
 {
-    /// <summary>Both axes copy the foreground, and the room's level background shows.</summary>
-    public static readonly BackgroundScrollModes FollowsForeground =
-        new(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level);
 }

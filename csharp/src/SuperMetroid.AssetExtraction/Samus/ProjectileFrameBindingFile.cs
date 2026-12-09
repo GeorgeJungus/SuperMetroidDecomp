@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Reads and writes the installed timed-projectile frame-binding document (#1502).</summary>
 public static partial class ProjectileFrameBindingFile
 {
-
     /// <summary>Validates every timed record's visual assignment <paramref name="document"/> holds and binds each record to its composition.</summary>
     /// <exception cref="InvalidDataException">The version, a record or a composition is invalid.</exception>
     internal static InstalledProjectileFrameBindings Compile(ProjectileFrameBindingDocument document)
@@ -37,12 +36,4 @@ public static partial class ProjectileFrameBindingFile
         }
         return new(compiled, unpictured);
     }
-
-    /// <summary>Strict camel-case schema options used consistently by load and write.</summary>
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

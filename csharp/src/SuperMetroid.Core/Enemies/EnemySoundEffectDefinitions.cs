@@ -48,15 +48,6 @@ internal static partial class EnemySoundEffectDefinitions
     /// <summary>Enemy-library cue published by a Dragon fireball volley.</summary>
     internal static readonly SoundEffectId DragonFireballSound = EnemySound.FireSpit;
 
-    /// <summary>The room-library request that stops the looping <see cref="ElevatorDepartureSound"/> when arrival reaches the resting height.</summary>
-    internal static readonly SoundEffectId ElevatorSoundStop = RoomSoundStop.SpeedBoosterOrElevator;
-
-    /// <summary>The Samus-library stop that ends a spin jump's sound as the elevator departs.</summary>
-    internal static readonly SoundEffectId ElevatorDepartureSpinJumpStop = SamusSoundStop.SpinJump;
-
-    /// <summary>The room-library elevator sound that accompanies departure.</summary>
-    internal static readonly SoundEffectId ElevatorDepartureSound = RoomSound.Elevator;
-
     /// <summary>Enemy-library sound queued at an audible teaching hop.</summary>
     internal static readonly SoundEffectId EtecoonJumpSound = EnemySound.EtecoonCry;
 
@@ -93,9 +84,6 @@ internal static partial class EnemySoundEffectDefinitions
     /// <summary>Enemy-library sound requested on Mama's hover collision with a wall.</summary>
     internal static readonly SoundEffectId MamaTurtleWallSound = EnemySound.HeavyClank;
 
-    /// <summary>Enemy-library sound an Oum plays once a shot has hit it.</summary>
-    internal static readonly SoundEffectId OumShotSound = EnemySound.DudShot;
-
     /// <summary>Enemy-library splash sound emitted at the water collision.</summary>
     internal static readonly SoundEffectId OumSplashSound = EnemySound.SplashOut;
 
@@ -117,14 +105,8 @@ internal static partial class EnemySoundEffectDefinitions
     /// <summary>Enemy-library sound requested when an on-screen Rio begins its dive.</summary>
     internal static readonly SoundEffectId RioDiveSound = EnemySound.RioCry;
 
-    /// <summary>Enemy-library sound queued when an on-screen shutter begins moving.</summary>
-    internal static readonly SoundEffectId ShutterActivationSound = EnemySound.SplashOut;
-
     /// <summary>Enemy-library cue requested by the wall-jump animation step.</summary>
     internal static readonly SoundEffectId WallPirateJumpSound = EnemySound.Yell;
-
-    /// <summary>Enemy-library cue requested after a successful laser allocation.</summary>
-    internal static readonly SoundEffectId WallPirateLaserSound = EnemySound.Laser;
 
     /// <summary>Enemy-library cue requested by the footstep animation step.</summary>
     internal static readonly SoundEffectId WorkRobotFootstepSound = EnemySound.WorkRobot;

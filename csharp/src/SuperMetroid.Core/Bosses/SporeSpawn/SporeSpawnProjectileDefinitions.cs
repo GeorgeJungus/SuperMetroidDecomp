@@ -7,17 +7,6 @@ namespace SuperMetroid.Core.Bosses.SporeSpawn;
 internal static partial class SporeSpawnProjectileDefinitions
 {
     /// <summary>
-    /// His stalk's four segments in the order he spawns them, each relative to his body: on his centre line, from 64 pixels
-    /// above him downward eight pixels apart; the last he spawns hangs at the ceiling, the one before it a quarter of the way
-    /// down the stalk, then half and three quarters of the way.
-    /// </summary>
-    internal static IReadOnlyList<SporeSpawnStalkLinkDefinition> StalkSegments { get; } =
-    [
-        new(new(0, -64), SporeSpawnStalkPlace.ThreeQuarters), new(new(0, -56), SporeSpawnStalkPlace.Half),
-        new(new(0, -48), SporeSpawnStalkPlace.Quarter), new(new(0, -40), SporeSpawnStalkPlace.Ceiling),
-    ];
-
-    /// <summary>
     /// The four ceiling spore emitters in the order he opens them, centred in successive 64-pixel columns of his room: the
     /// two over the room's left half release spores that drift right first, the two over its right half spores that
     /// drift left first.

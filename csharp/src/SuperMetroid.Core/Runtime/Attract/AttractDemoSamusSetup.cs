@@ -19,14 +19,9 @@ public abstract partial record AttractDemoSamusSetup
     /// <summary>Samus staged by this setup at the room position <paramref name="position"/>.</summary>
     public AttractDemoSamusStaging At(Position16<RoomPixels> position) => new(this, position);
 
-    /// <summary>Stages <paramref name="samus"/>, whose inventory, energy and position the scene has already given her.</summary>
-    internal abstract void Apply(SamusState samus);
-
     /// <summary>Samus faces forward, as she stands on arriving at the Landing Site.</summary>
     public sealed partial record ForwardFacing : AttractDemoSamusSetup
     {
-        /// <inheritdoc />
-        internal override void Apply(SamusState samus) => SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
     }
 
     /// <summary>Samus starts in a pose, with less energy than her capacity when the setup names it.</summary>
@@ -40,21 +35,11 @@ public abstract partial record AttractDemoSamusSetup
         /// </summary>
         public AttractDemoSamusStaging OnFloor(int x, int floorRow) =>
             At(new(x, floorRow * RoomGridConversions.BlockPixels - SamusPoseMetadata.ReadPoseYRadius(Pose)));
-
-        /// <inheritdoc />
-        internal override void Apply(SamusState samus)
-        {
-            if (Energy is { } energy)
-                samus.Health = energy;
-            samus.PlaceInPose(Pose);
-        }
     }
 
     /// <summary>Samus starts already launched into a shinespark.</summary>
     /// <param name="Launch">The shinespark launch she starts in.</param>
     public sealed partial record Shinespark(ShinesparkLaunch Launch) : AttractDemoSamusSetup
     {
-        /// <inheritdoc />
-        internal override void Apply(SamusState samus) => samus.Shinespark.BeginDemoLaunch(samus, Launch);
     }
 }

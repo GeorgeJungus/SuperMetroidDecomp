@@ -3,8 +3,8 @@ namespace SuperMetroid.Core.Compatibility;
 /// <summary>
 /// Whether a sound request joins its library's request queue, and how full the queue was when it was made (#1410,
 /// #1478, #1620). The rule: a request is admitted while the queue holds fewer waiting requests than its
-/// <see cref="SoundRequestPriority"/> tolerates (<see cref="For"/>), and an admitted request joins the queue unless the
-/// game turns sounds away as it is made (<see cref="Joins"/>, <see cref="SoundSuppression"/>): its sounds are disabled,
+/// <see cref="SoundRequestPriority"/> tolerates (<c>For</c>), and an admitted request joins the queue unless the
+/// game turns sounds away as it is made (<c>Joins</c>, <see cref="SoundSuppression"/>): its sounds are disabled,
 /// an attract demo is playing or a power bomb is exploding. A request turned away after its admission still counts as
 /// admitted, and nothing is queued.
 /// </summary>
@@ -32,20 +32,6 @@ public readonly partial record struct SoundQueueAdmission
 
     /// <summary>The waiting requests the queue held, 0 through <see cref="MaximumOccupancy"/>.</summary>
     public int Occupancy { get; private init; }
-
-    /// <summary>The admission rule: a request of <paramref name="priority"/> made while <paramref name="occupancy"/> requests wait.</summary>
-    /// <param name="occupancy">The waiting requests in the request's library queue, 0 through <see cref="MaximumOccupancy"/>.</param>
-    /// <param name="priority">How many waiting requests the request tolerates.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="occupancy"/> is outside 0 through <see cref="MaximumOccupancy"/>.</exception>
-    public static SoundQueueAdmission For(int occupancy, SoundRequestPriority priority) =>
-        occupancy < priority.Requests ? Admitted(occupancy) : Rejected(occupancy);
-
-    /// <summary>
-    /// Whether the admitted request joins its queue: only when it was admitted and <paramref name="suppression"/>, the
-    /// game's state as the request is made, turns no sound away.
-    /// </summary>
-    /// <param name="suppression">Whether the game turns sounds away as the request is made.</param>
-    public bool Joins(SoundSuppression suppression) => IsAdmitted && !suppression.TurnsSoundsAway;
 
     /// <summary>A request that joined a queue holding <paramref name="occupancy"/> waiting requests.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="occupancy"/> is outside 0 through <see cref="MaximumOccupancy"/>.</exception>

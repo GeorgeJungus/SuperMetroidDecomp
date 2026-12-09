@@ -11,9 +11,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// </summary>
 public static partial class MotherBrainBeamColourFile
 {
-    /// <summary>The installed document's file name, beside the map presentation.</summary>
-    public const string FileName = "mother-brain-beam-colours.json";
-
     /// <summary>Supported schema revision: 2 writes each colour as <c>#rrggbb</c> (#2564).</summary>
     internal const int Version = 2;
 

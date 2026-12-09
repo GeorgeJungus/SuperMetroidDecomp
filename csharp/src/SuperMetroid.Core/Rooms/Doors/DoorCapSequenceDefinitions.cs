@@ -20,9 +20,6 @@ internal static partial class DoorCapSequenceDefinitions
     /// <summary>The sound each hit on a red cap makes as its flash starts.</summary>
     internal static readonly SoundEffectId RedHitSound = RoomSound.MissileDoorHit;
 
-    /// <summary>How crowded the sound queue may be for a door cap's sound to join it.</summary>
-    internal static readonly SoundRequestPriority SoundPriority = SoundRequestPriority.Normal;
-
     /// <summary>How many times a hit short of opening a cap flashes it.</summary>
     internal const int FlashesPerHit = 3;
 

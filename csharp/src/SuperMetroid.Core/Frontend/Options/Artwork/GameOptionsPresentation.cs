@@ -31,17 +31,4 @@ public sealed partial class GameOptionsPresentation
 
     /// <summary>The cursor origin on <paramref name="row"/>: the row's installed anchor (#2206, #2415).</summary>
     internal Offset16<ScreenPixels> CursorPosition(GameOptionsRow row) => Ensure.Listed(cursorAnchors, Ensure.NotNull(row));
-
-    /// <summary>Draws a page heading at its authored origin after applying menu scroll.</summary>
-    internal void DrawHeading(ScreenSprites sprites, SpriteSheet sheet, GameOptionsPage page, int verticalScroll)
-    {
-        Offset16<ScreenPixels> point = headingAnchors[page];
-        // Scrolling moves the heading up by the menu's scroll.
-        Offset16<ScreenPixels> origin = point + new Offset16<ScreenPixels>(0, -verticalScroll);
-        sprites.AddImage(sheet.Frame(GameOptionsNames.HeadingSpriteName(page)), origin, shading: PictureShading.Standard);
-    }
-
-    /// <summary>Draws one frame of the missile cursor at the selected position.</summary>
-    internal static void DrawCursor(ScreenSprites sprites, SpriteSheet sheet, MenuMissileFrame frame, Offset16<ScreenPixels> point) =>
-        sprites.AddImage(sheet.Frame(MenuMissileFrames.Name(frame)), point, shading: PictureShading.Standard);
 }

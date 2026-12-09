@@ -48,19 +48,4 @@ public sealed partial class RoomBlockAppearances
                 throw new InvalidDataException($"A tileset's block appearances give block {block}, which no room shows, inputs to depend on.");
         }
     }
-
-    /// <summary>The blocks a room of the tileset loads, shown or not.</summary>
-    public int Count => shown.Length;
-
-    /// <summary>Whether some room of the tileset shows block <paramref name="block"/>, which alone then has pictures (#1636).</summary>
-    /// <exception cref="InvalidDataException">The tileset loads no such block.</exception>
-    public bool Shows(int block) =>
-        (uint)block < (uint)shown.Length ? shown[block]
-            : throw new InvalidDataException($"Block {block} is not among the tileset's {shown.Length} blocks.");
-
-    /// <summary>The inputs block <paramref name="block"/>'s picture depends on.</summary>
-    /// <exception cref="InvalidDataException">The tileset loads no such block, or no room of it shows the block.</exception>
-    public ImmutableArray<AppearanceInput> Of(int block) =>
-        Shows(block) ? blocks[block]
-            : throw new InvalidDataException($"Block {block} is shown by no room of the tileset, which therefore has no picture of it.");
 }

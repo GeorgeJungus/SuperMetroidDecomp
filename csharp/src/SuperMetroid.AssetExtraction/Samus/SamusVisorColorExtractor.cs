@@ -35,7 +35,6 @@ public static partial class SamusVisorColorExtractor
         };
     }
 
-
     /// <summary>
     /// Where the cartridge holds visor colour <paramref name="colour"/> of the six, the X-ray widening's three first and the
     /// visor's cycle's three after them.
@@ -44,7 +43,4 @@ public static partial class SamusVisorColorExtractor
     internal static int Address(int colour) => (uint)colour < SamusVisorColorFormat.ColorCount
         ? SamusSourceDefinitions.VisorColors.Value + colour * sizeof(ushort)
         : throw new ArgumentOutOfRangeException(nameof(colour));
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusVisorColors Decode(ISnesAddressSpace bus) => SamusVisorColorFile.Compile(Document(bus));
 }

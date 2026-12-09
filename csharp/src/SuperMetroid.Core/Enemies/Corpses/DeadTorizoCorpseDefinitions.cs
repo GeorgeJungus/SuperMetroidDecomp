@@ -14,13 +14,4 @@ internal static partial class DeadTorizoCorpseDefinitions
 
     /// <summary>The rot updates between one line of sand falling and the next.</summary>
     internal const int RotUpdatesPerSandLine = 15;
-
-    /// <summary>The speed the corpse falls at when it starts to rot: a thirty-second of a pixel an update.</summary>
-    internal static SignedEightEight StartingFallSpeed { get; } = SignedEightEight.FromPixelFraction(1, 32);
-
-    /// <summary>How much the rotting corpse's fall speeds up each update.</summary>
-    internal static SignedEightEight RotGravity { get; } = SignedEightEight.FromPixelFraction(1, 256);
-
-    /// <summary>The room point each fallen row's dust cloud is spread right from, whichever room the corpse lies in.</summary>
-    internal static readonly Position16<RoomPixels> DustOrigin = new(272, 188);
 }

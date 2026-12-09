@@ -72,8 +72,8 @@ stops the game at start with an error naming it.
 The assets are made by the extractor as the checkout has it. After pulling a change to the extractor (anything
 under `csharp/src`), run steps 2 and 3 again.
 
-`godot/assets.ps1` does not work in a fresh clone. It makes the assets from an installation of the old game that
-the old game's verification keeps under `csharp/.cache`, not from a ROM, and stops at once without one.
+`godot/assets.ps1` does steps 2 and 3 in one command, from the ROM beside the main checkout (`Super Metroid.smc`),
+and stops at once without one. With `-IfStale` it makes them only when the extractor's sources have changed since.
 
 ## Where to go next
 

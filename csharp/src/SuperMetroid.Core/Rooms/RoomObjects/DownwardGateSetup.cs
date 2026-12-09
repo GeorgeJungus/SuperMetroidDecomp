@@ -5,7 +5,4 @@ internal sealed partial record DownwardGateSetup : RoomObjectPlacementSetup
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.DownwardGate;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpDownwardGate();
 }

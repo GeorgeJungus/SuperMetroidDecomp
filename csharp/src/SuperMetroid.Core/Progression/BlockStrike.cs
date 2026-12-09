@@ -15,10 +15,6 @@ public abstract partial record BlockStrike
     /// <summary>The projectile family the strike lands as: the projectile's own, and a beam for the grapple beam's touch.</summary>
     public abstract SamusProjectileFamily Family { get; }
 
-    /// <summary>The strike of <paramref name="projectile"/>.</summary>
-    /// <param name="projectile">The projectile that strikes.</param>
-    public static BlockStrike By(SamusProjectileType projectile) => new ProjectileStrike(projectile.Family);
-
     /// <summary>A strike by one of Samus's projectiles.</summary>
     /// <param name="ProjectileFamily">The striking projectile's family.</param>
     public sealed partial record ProjectileStrike(SamusProjectileFamily ProjectileFamily) : BlockStrike

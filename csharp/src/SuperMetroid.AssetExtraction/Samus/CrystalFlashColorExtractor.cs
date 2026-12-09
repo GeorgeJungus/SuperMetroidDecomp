@@ -53,7 +53,6 @@ public static partial class CrystalFlashColorExtractor
         }
     }
 
-
     /// <summary>Where the cartridge holds the body colours of crystal flash frame <paramref name="frame"/>, named by its record.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the flash's frames.</exception>
     internal static int BodyAddress(ISnesAddressSpace bus, int frame)
@@ -75,7 +74,4 @@ public static partial class CrystalFlashColorExtractor
         return SamusSourceDefinitions.PaletteBank.Value | RomDataReader.ReadWordFixedBank(bus,
             SamusSourceDefinitions.BubblePointers.Value + frame * sizeof(ushort));
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledCrystalFlashColors Decode(ISnesAddressSpace bus) => CrystalFlashColorFile.Compile(Document(bus));
 }

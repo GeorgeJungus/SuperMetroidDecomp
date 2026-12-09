@@ -10,9 +10,6 @@ namespace SuperMetroid.Core.Frontend.GameOver;
 /// </summary>
 internal static partial class GameOverBabyAnimation
 {
-    /// <summary>The look the Baby rests in before its animation starts, which is also its first.</summary>
-    internal static GameOverBabyLook Resting { get; } = new(F.Closed, C.Idle);
-
     /// <summary>The animation's poses and cries.</summary>
     internal static AnimationSegments<GameOverBabySegment, GameOverBabyLook, GameOverBabySound> Segments { get; } = new(
         new Dictionary<GameOverBabySegment, AnimationBeat<GameOverBabyLook, GameOverBabySound>[]>

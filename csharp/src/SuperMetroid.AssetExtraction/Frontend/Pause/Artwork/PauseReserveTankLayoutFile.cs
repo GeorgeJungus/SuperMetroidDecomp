@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
 /// The installed reserve-strip layout (#1638): the six anchors the game draws the strip at. The strip's compositions, whose
-/// parts are the original's packed sprite placements, are import data (<see cref="PauseReserveTankFormat.ArtworkFileName"/>).
+/// parts are the original's packed sprite placements, are import data (<c>PauseReserveTankFormat.ArtworkFileName</c>).
 /// </summary>
 public static partial class PauseReserveTankLayoutFile
 {

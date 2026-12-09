@@ -11,9 +11,6 @@ internal static partial class SamusProjectileDamageDefinitions
     /// <summary>The damage a Hyper Beam shot deals.</summary>
     internal const int HyperBeamDamage = 1000;
 
-    /// <summary>The damage a beam's or missile's explosion deals while it plays.</summary>
-    internal const int ExplosionDamage = 8;
-
     /// <summary>A charged beam shot deals its beams' uncharged damage this many times over.</summary>
     internal const int ChargedBeamDamageMultiplier = 3;
 

@@ -65,7 +65,4 @@ public static partial class CeresRidleyColorExtractor
             return result;
         }
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static CeresRidleyColorCatalog Decode(ISnesAddressSpace bus) => CeresRidleyColorFile.Compile(Document(bus));
 }

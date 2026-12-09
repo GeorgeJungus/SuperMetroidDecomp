@@ -23,24 +23,9 @@ public readonly partial record struct XrayClosing
     /// <summary>A closing with <paramref name="updatesLeft"/> updates still to spend.</summary>
     private XrayClosing(int updatesLeft) => UpdatesLeft = updatesLeft;
 
-    /// <summary>The closing Run's release starts, none of its updates spent yet.</summary>
-    public static XrayClosing Started { get; } = new(Updates);
-
-    /// <summary>The closing that is over: the beam's next step releases Samus.</summary>
-    public static XrayClosing Over => default;
-
     /// <summary>The closing's updates still to spend, from <see cref="Updates"/> down to zero.</summary>
     internal int UpdatesLeft { get; }
 
     /// <summary>Whether the closing is over.</summary>
     public bool IsOver => UpdatesLeft == 0;
-
-    /// <summary>Whether the beam's window and the X-ray backdrop still show: until the closing's first update is spent.</summary>
-    public bool ShowsBeam => UpdatesLeft == Updates;
-
-    /// <summary>The closing after one more of its updates is spent.</summary>
-    /// <exception cref="InvalidOperationException">The closing is already over.</exception>
-    public XrayClosing Spend() => IsOver
-        ? throw new InvalidOperationException("X-ray's closing is already over.")
-        : new(UpdatesLeft - 1);
 }

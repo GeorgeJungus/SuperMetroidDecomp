@@ -7,13 +7,6 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 internal abstract partial record EnemyDropRoll
 {
-    /// <summary>The roll's outcome when nothing drops.</summary>
-    internal static EnemyDropRoll Nothing { get; } = new NothingDrops();
-
-    /// <summary>The roll's outcome that drops a <paramref name="kind"/> pickup.</summary>
-    /// <param name="kind">The pickup that drops.</param>
-    internal static EnemyDropRoll Pickup(EnemyPickupKind kind) => new PickupDrops(kind);
-
     /// <summary>Nothing drops.</summary>
     internal sealed partial record NothingDrops : EnemyDropRoll;
 

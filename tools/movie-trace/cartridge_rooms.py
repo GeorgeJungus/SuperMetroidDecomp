@@ -1,7 +1,7 @@
 """Writes godot/game/tests/movies/CartridgeRooms.Generated.cs: each room's address on the cartridge, with the scene the
 Godot game plays it from.
 
-The addresses are the old table's (csharp/src/SuperMetroid.Tooling/AssetExtraction/Rooms/RoomHeaderSourceDefinitions.cs);
+The addresses are the old table's, kept in tools/movie-trace/cartridge-tables.json ("rooms");
 the scenes are named as the room generator names them (tools/godot-rooms/generate_rooms.py, room_scene). With them go the
 parts of a room the game plays as rooms of their own (the generator's LAYOUT_PARTS): the cartridge's level holds both
 sides of such a room, the game only the one it was entered into, and a door between them loads the room again on both, so
@@ -10,6 +10,7 @@ side of a comparison, which the game never reads.
 
 Run from anywhere: python tools/movie-trace/cartridge_rooms.py
 """
+import json
 import os
 import re
 import sys
@@ -19,7 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'godot-rooms'))
 import legacy  # noqa: E402
 from generate_rooms import LAYOUT_PARTS  # noqa: E402
 
-TABLE = os.path.join(ROOT, 'csharp', 'src', 'SuperMetroid.Tooling', 'AssetExtraction', 'Rooms', 'RoomHeaderSourceDefinitions.cs')
+TABLE = os.path.join(ROOT, 'tools', 'movie-trace', 'cartridge-tables.json')
 OUT = os.path.join(ROOT, 'godot', 'game', 'tests', 'movies', 'CartridgeRooms.Generated.cs')
 
 
@@ -29,7 +30,7 @@ def snake(name: str) -> str:
 
 def main() -> int:
     rooms = legacy.rooms()
-    listed = re.findall(r'\[0x([0-9a-fA-F]{4})\] = RoomDefinitions\.(\w+),', open(TABLE, encoding='utf-8-sig').read())
+    listed = list(json.load(open(TABLE, encoding='utf-8'))['rooms'].items())
     if not listed:
         raise SystemExit('the old table of room addresses lists nothing this can read')
     lines = [

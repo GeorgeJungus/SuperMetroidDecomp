@@ -16,20 +16,10 @@ public abstract partial record AudioEvent
     {
     }
 
-    /// <summary>Carries out the reaction <paramref name="reactions"/> has to this audio event, through the case it is.</summary>
-    /// <param name="reactions">What its owner does on each case.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract void React<TContext>(AudioEventReactions<TContext> reactions, TContext context);
-
-
     /// <summary>Switches to <see cref="DataSet"/>'s clip set before the update's clock steps run; the song stops.</summary>
     /// <param name="DataSet">The music data set switched to.</param>
     public sealed partial record ChangeMusicDataSet(MusicDataSet DataSet) : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).ChangeMusicDataSet(this, context);
-
         /// <inheritdoc />
         public override string ToString() => $"data set:{DataSet}";
     }
@@ -40,9 +30,6 @@ public abstract partial record AudioEvent
     /// </summary>
     public sealed partial record InstallSharedSounds : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).InstallSharedSounds(this, context);
-
         /// <inheritdoc />
         public override string ToString() => "data set:shared";
     }
@@ -53,9 +40,6 @@ public abstract partial record AudioEvent
     /// <param name="Track">The track selected.</param>
     public sealed partial record SelectMusicTrack(MusicTrack Track) : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).SelectMusicTrack(this, context);
-
         /// <inheritdoc />
         public override string ToString() => $"music:{Track}";
     }
@@ -63,22 +47,16 @@ public abstract partial record AudioEvent
     /// <summary>Stops the music before the update's clock steps run, on the music's next beat.</summary>
     public sealed partial record StopMusic : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).StopMusic(this, context);
-
         /// <inheritdoc />
         public override string ToString() => "music:stop";
     }
 
     /// <summary>One step of the sound acceptance clock at its sample offset within the update.</summary>
-    /// <param name="SampleOffset">Sound samples (<see cref="AudioSession.SampleRate"/> per second) from the update's start at which the step runs.</param>
+    /// <param name="SampleOffset">Sound samples (<c>AudioSession.SampleRate</c> per second) from the update's start at which the step runs.</param>
     /// <param name="Steps">Elapsed step periods the step accounts for.</param>
     /// <param name="ChecksRequests">Whether the step also checks the three sound libraries' requests.</param>
     public sealed partial record ClockStep(int SampleOffset, int Steps, bool ChecksRequests) : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).ClockStep(this, context);
-
         /// <inheritdoc />
         public override string ToString() => $"step@{SampleOffset}x{Steps}{(ChecksRequests ? "+check" : "")}";
     }
@@ -88,9 +66,6 @@ public abstract partial record AudioEvent
     /// <param name="SampleOffset">Sound samples from the update's start of the checking step.</param>
     public sealed partial record StartSoundEffect(SoundEffectId SoundEffect, int SampleOffset) : AudioEvent
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(AudioEventReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).StartSoundEffect(this, context);
-
         /// <inheritdoc />
         public override string ToString() => $"start@{SampleOffset}:{SoundEffect}";
     }

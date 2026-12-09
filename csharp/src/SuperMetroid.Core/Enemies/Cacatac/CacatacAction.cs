@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Enemies.Cacatac;
 public enum CacatacAction
 {
     /// <summary>
-    /// Moves at its patrol speed the way <see cref="CacatacEnemyState.PatrolDirection"/> names (#2277), turning back past
+    /// Moves at its patrol speed the way <c>CacatacEnemyState.PatrolDirection</c> names (#2277), turning back past
     /// the left bound or at or beyond the right bound, then rolls for an attack.
     /// </summary>
     Patrolling,

@@ -22,16 +22,6 @@ internal sealed partial class SamusAnimationLayout
     /// <param name="Shift">How many frames after the read animation that animation starts; zero for the read animation itself.</param>
     internal readonly partial record struct StepRead(SamusPoseAnimationStep Step, SamusPoseAnimation Animation, int Frame, int Shift);
 
-    /// <summary>A place of an animation's layout: the animation and how far into the game's layout of it the place lies.</summary>
-    /// <param name="Animation">The animation.</param>
-    /// <param name="Offset">How far into the layout of the animation the place lies.</param>
-    internal readonly partial record struct LayoutPlace(SamusPoseAnimation Animation, int Offset);
-
-    /// <summary>A place of an animation's layout Samus's animation can reach and the step it reads there.</summary>
-    /// <param name="At">The place.</param>
-    /// <param name="Read">The step read there.</param>
-    internal readonly partial record struct ReachedPlace(LayoutPlace At, StepRead Read);
-
     /// <summary>A program laid out after another: its animation and how many frames later it starts.</summary>
     private readonly partial record struct Successor(SamusPoseAnimation Animation, int Shift);
 

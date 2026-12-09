@@ -8,11 +8,4 @@ internal static partial class KraidMouthHitboxes
     /// <summary>The rectangle of <paramref name="shape"/>, relative to Kraid's body position.</summary>
     internal static EnemyHitboxRectangle Resolve(KraidMouthHitbox shape) =>
         KraidMouthHitboxDefinitions.Rectangles[shape];
-
-    /// <summary>The left, top and bottom edges collision tests against for <paramref name="shape"/>; the right edge is unused.</summary>
-    public static KraidMouthCollisionEdges ResolveCollision(KraidMouthHitbox shape)
-    {
-        EnemyHitboxRectangle rectangle = Resolve(shape);
-        return new(rectangle.Left, rectangle.Top, rectangle.Bottom);
-    }
 }

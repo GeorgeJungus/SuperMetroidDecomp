@@ -17,12 +17,6 @@ namespace SuperMetroid.Core.Compatibility;
 /// <param name="Remaining">The countdown left after the step; a countdown stepped from zero has wrapped to 65535.</param>
 public readonly partial record struct CountdownStep(WrappingCountdown Remaining)
 {
-    /// <summary>Whether the step left no frames: the expiry of a timer that ends on reaching zero.</summary>
-    public bool IsZero => Remaining.IsZero;
-
     /// <summary>Whether the step ran the countdown past zero: the expiry of a timer that ends on running past zero.</summary>
     public bool IsNegative => Remaining.IsNegative;
-
-    /// <summary>Whether the step left no frames or ran past zero: the expiry of a timer that ends on either.</summary>
-    public bool IsZeroOrNegative => Remaining.IsZeroOrNegative;
 }

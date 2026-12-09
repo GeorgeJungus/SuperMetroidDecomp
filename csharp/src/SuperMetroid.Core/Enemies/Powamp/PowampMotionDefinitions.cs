@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies.Powamp;
 internal static partial class PowampMotionDefinitions
 {
     /// <summary>
-    /// The wiggle's twelve sideways offsets in the order the Powamp takes them (<see cref="PowampWiggle"/>), a signed
+    /// The wiggle's twelve sideways offsets in the order the Powamp takes them (<c>PowampWiggle</c>), a signed
     /// three-pixel triangle wave centred at the first and the seventh.
     /// </summary>
     internal static readonly int[] WiggleOffsets = [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1];
@@ -16,35 +16,6 @@ internal static partial class PowampMotionDefinitions
         [PowampBalloonPose.Halfway] = -16,
         [PowampBalloonPose.Full] = -20,
     });
-
-    /// <summary>
-    /// The balloon inflating from deflated (#1845): each start below is one of the balloon animation's starts, with where it
-    /// puts the balloon's sequence.
-    /// </summary>
-    internal static PowampBalloonStart InflatingFromDeflated { get; } =
-        new(PowampBalloonSegment.InflatingFromDeflated, new(PowampBalloonSequence.Inflating, PowampBalloonPose.Deflated));
-
-    /// <summary>The balloon inflating from halfway, standing deflated until its halfway frame shows.</summary>
-    internal static PowampBalloonStart InflatingFromHalfway { get; } =
-        new(PowampBalloonSegment.InflatingFromHalfway, new(PowampBalloonSequence.Inflating, PowampBalloonPose.Deflated));
-
-    /// <summary>The balloon starting to sink from full.</summary>
-    internal static PowampBalloonStart StartSinking { get; } =
-        new(PowampBalloonSegment.StartSinking, new(PowampBalloonSequence.Sinking, PowampBalloonPose.Full));
-
-    /// <summary>The balloon resting deflated at the end of its sink, standing halfway until its deflated frame shows.</summary>
-    internal static PowampBalloonStart Deflated { get; } =
-        new(PowampBalloonSegment.Deflated, new(PowampBalloonSequence.Sinking, PowampBalloonPose.Halfway));
-
-    /// <summary>
-    /// The order a burst fires its eight spikes in, anticlockwise from up and left round to straight up; each spike takes
-    /// the next free place in the projectile pool.
-    /// </summary>
-    internal static readonly IReadOnlyList<CompassDirection> SpikeFiringOrder =
-    [
-        CompassDirection.UpLeft, CompassDirection.Left, CompassDirection.DownLeft, CompassDirection.Down,
-        CompassDirection.DownRight, CompassDirection.Right, CompassDirection.UpRight, CompassDirection.Up,
-    ];
 
     /// <summary>
     /// The acceleration of a spike flying in each direction: an eighth of a pixel an update, each update, along each axis
@@ -62,16 +33,6 @@ internal static partial class PowampMotionDefinitions
             [CompassDirection.UpLeft] = Leaning(new(-1, -1)),
         });
 
-    /// <summary>
-    /// The inflate stage a sinking balloon restarts when Powamp dies, by the pose it has sunk to (#1839): sunk halfway it
-    /// restarts inflating from halfway, sunk deflated from deflated. One still full keeps sinking.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<PowampBalloonPose, PowampBalloonStart> SunkBalloonRestarts = new Dictionary<PowampBalloonPose, PowampBalloonStart>
-    {
-        [PowampBalloonPose.Halfway] = InflatingFromHalfway,
-        [PowampBalloonPose.Deflated] = InflatingFromDeflated,
-    };
-
     /// <summary>How far an ungrappled Powamp's body rises from its balloon's spawn height, in pixels.</summary>
     internal const int UngrappledRise = 64;
 
@@ -86,9 +47,6 @@ internal static partial class PowampMotionDefinitions
 
     /// <summary>How long the body and balloon hold each sideways wiggle offset, in updates.</summary>
     internal const int WiggleStepDuration = 5;
-
-    /// <summary>The updates a placed body waits for its first wiggle step: one, so its first wiggle update steps.</summary>
-    internal const int FirstWiggleStepWait = 1;
 
     /// <summary>The speed the body rises at once its balloon has inflated: half a pixel an update, upward.</summary>
     internal static SignedSixteenSixteen RiseVelocity { get; } = SignedSixteenSixteen.FromPixelFraction(-1, 2);

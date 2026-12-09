@@ -7,9 +7,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Extracts the native visual offsets of the ten aiming directions and the standing turning placements.</summary>
 public static partial class ChargeFlarePlacementExtractor
 {
-    /// <summary>JSON resource filename for beam-charge flare drawing offsets; editing these signed pixel placements does not change physical projectile origins or charge timing.</summary>
-    public const string FileName = "charge-flare-placement.json";
-
     /// <summary>Reads signed native charge-flare X/Y offsets for every named direction of the default and running rows and the default rows' turning placements.</summary>
     /// <param name="bus">Supported-cartridge address space containing both charge-flare placement tables.</param>
     /// <returns>UTF-8 JSON bytes keyed by running state and direction.</returns>

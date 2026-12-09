@@ -6,13 +6,13 @@ namespace SuperMetroid.Core.Enemies.SpacePirates;
 /// </summary>
 public enum WallSpacePirateAction
 {
-    /// <summary>Watch Samus while continuing the climbing animation on its wall (<see cref="WallSpacePirateEnemyState.Wall"/>).</summary>
+    /// <summary>Watch Samus while continuing the climbing animation on its wall (<c>WallSpacePirateEnemyState.Wall</c>).</summary>
     Climbing,
 
     /// <summary>Holds on its wall while its attack animation fires and readies the jump to the other wall.</summary>
     Attacking,
 
     /// <summary>Follow the shared trigonometry's arc from one wall to the other, its
-    /// <see cref="WallSpacePirateEnemyState.Wall"/>.</summary>
+    /// <c>WallSpacePirateEnemyState.Wall</c>.</summary>
     WallJumping,
 }

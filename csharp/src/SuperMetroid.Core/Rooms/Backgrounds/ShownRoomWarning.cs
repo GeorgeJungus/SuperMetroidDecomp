@@ -10,19 +10,4 @@ namespace SuperMetroid.Core.Rooms.Backgrounds;
 /// </summary>
 public sealed partial class ShownRoomWarning
 {
-    /// <summary>Holds the pictures, in the order shown, and the depth the warning shows at.</summary>
-    /// <exception cref="ArgumentException">No pictures are given.</exception>
-    public ShownRoomWarning(ImmutableArray<PlacedWrittenPicture> pictures, RoomWarningDepth depth)
-    {
-        if (pictures.IsDefault)
-            throw new ArgumentException("A warning needs its pictures.", nameof(pictures));
-        Pictures = pictures;
-        Depth = depth;
-    }
-
-    /// <summary>The pictures, in the order shown.</summary>
-    public ImmutableArray<PlacedWrittenPicture> Pictures { get; }
-
-    /// <summary>The depth the warning shows at.</summary>
-    public RoomWarningDepth Depth { get; }
 }

@@ -31,9 +31,6 @@ internal sealed partial record SheetShade(PictureShade Shade, ImmutableSortedDic
     /// <summary>The inks the shade recolours, in rising order.</summary>
     internal IEnumerable<int> Inks => InkColours.Keys;
 
-    /// <summary>The colours the shade shows, in the order of the inks they show at.</summary>
-    internal IEnumerable<RgbColor> Colours => InkColours.Values;
-
     /// <summary>The shade that shows each of <paramref name="inkColours"/>' colours at its ink.</summary>
     /// <exception cref="ArgumentException">An ink is named twice.</exception>
     internal static SheetShade Of(PictureShade shade, IEnumerable<KeyValuePair<int, RgbColor>> inkColours) =>

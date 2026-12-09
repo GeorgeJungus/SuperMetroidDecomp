@@ -25,8 +25,4 @@ public static partial class MotherBrainBrainCadence
     /// </summary>
     /// <param name="opensWithPicture">Whether the animation opens with a picture rather than a cue.</param>
     public static bool ShowsOpeningPictureAtStart(bool opensWithPicture) => opensWithPicture;
-
-    /// <summary>Whether her brain's animation steps at this draw of her brain: it does unless time is frozen.</summary>
-    /// <param name="timeIsFrozen">Whether time is frozen this update.</param>
-    public static bool StepsAtDraw(bool timeIsFrozen) => !timeIsFrozen;
 }

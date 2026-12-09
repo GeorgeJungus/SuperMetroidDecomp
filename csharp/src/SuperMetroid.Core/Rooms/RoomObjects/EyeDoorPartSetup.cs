@@ -9,7 +9,4 @@ internal sealed partial record EyeDoorPartSetup(EyeDoorPart Part, DoorLock Locke
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.EyeDoorParts[Part];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpEyeDoorPart(Part, LockedBy);
 }

@@ -8,24 +8,14 @@ internal abstract partial record TorizoCue
     {
     }
 
-    /// <summary>What <paramref name="cases"/> makes of this torizo cue, through the case it is.</summary>
-    /// <typeparam name="TResult">What the torizo cue is made into.</typeparam>
-    /// <param name="cases">What each case is made into.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context);
-
-
     /// <summary>
     /// A dodge or an attack that leaves the walk for good when its test passes (#2028): the owner continues in the
     /// decision's animation for the way the walk's last step faced and the foot it stepped on (#2175,
-    /// <see cref="TorizoBranches.Target"/>).
+    /// <c>TorizoBranches.Target</c>).
     /// </summary>
     /// <param name="Kind">The decision and what it tests.</param>
     internal sealed partial record Branch(TorizoBranchKind Kind) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Branch(this, context);
     }
 
     /// <summary>
@@ -36,8 +26,6 @@ internal abstract partial record TorizoCue
     /// <param name="Animation">The animation that interrupts the walk, from its start.</param>
     internal sealed partial record Interrupt(TorizoInterruptKind Kind, TorizoAnimation Animation) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Interrupt(this, context);
     }
 
     /// <summary>A decision between two body animations (#2028).</summary>
@@ -46,8 +34,6 @@ internal abstract partial record TorizoCue
     /// <param name="Alternate">The animation the decision continues in otherwise.</param>
     internal sealed partial record Choice(TorizoChoiceKind Kind, TorizoAnimation Target, TorizoAnimation Alternate) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Choice(this, context);
     }
 
     /// <summary>
@@ -58,16 +44,12 @@ internal abstract partial record TorizoCue
     /// <param name="Landing">The fall or landing animation.</param>
     internal sealed partial record LandIn(TorizoAnimation Landing) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).LandIn(this, context);
     }
 
     /// <summary>Ends an attack chosen on landing: the Torizo walks on in <paramref name="Walking"/>, from its start (#2028).</summary>
     /// <param name="Walking">The walk the attack ends in.</param>
     internal sealed partial record WalkOn(TorizoAnimation Walking) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).WalkOn(this, context);
     }
 
     /// <summary>Ends the animation in the turn away from the way the Torizo faces (#2028).</summary>
@@ -75,8 +57,6 @@ internal abstract partial record TorizoCue
     /// <param name="WhenFacingLeft">The turn of a Torizo facing left.</param>
     internal sealed partial record Turn(TorizoAnimation WhenFacingRight, TorizoAnimation WhenFacingLeft) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Turn(this, context);
     }
 
     /// <summary>Stands a Torizo up or sits it down, moving it as its body rises or settles (#1891).</summary>
@@ -87,8 +67,6 @@ internal abstract partial record TorizoCue
     /// </param>
     internal sealed partial record Posture(TorizoPostureKind Kind, Offset16<RoomPixels> Displacement) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Posture(this, context);
     }
 
     /// <summary>One walking step of a Torizo (#1891).</summary>
@@ -99,16 +77,12 @@ internal abstract partial record TorizoCue
     /// </param>
     internal sealed partial record Walk(TorizoWalker Walker, int Velocity) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Walk(this, context);
     }
 
     /// <summary>Spawns an explosive swipe at Bomb Torizo's hand.</summary>
     /// <param name="Hand">Where the hand is relative to a left-facing Torizo; a right-facing Torizo mirrors it.</param>
     internal sealed partial record Swipe(Offset16<RoomPixels> Hand) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Swipe(this, context);
     }
 
     /// <summary>
@@ -117,24 +91,18 @@ internal abstract partial record TorizoCue
     /// <param name="Site">Where the explosions burst.</param>
     internal sealed partial record LowHealthExplosions(BombTorizoExplosionSite Site) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).LowHealthExplosions(this, context);
     }
 
     /// <summary>Selects the main-AI phase.</summary>
     /// <param name="Phase">The main-AI phase a <see cref="SetPhase"/> cue selects.</param>
     internal sealed partial record SetPhase(TorizoPhase Phase) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).SetPhase(this, context);
     }
 
     /// <summary>Shows a look of the body's artwork under its poses.</summary>
     /// <param name="Look">The look a <see cref="ShowArtwork"/> cue shows.</param>
     internal sealed partial record ShowArtwork(TorizoArtworkLook Look) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).ShowArtwork(this, context);
     }
 
     /// <summary>
@@ -145,15 +113,11 @@ internal abstract partial record TorizoCue
     /// <param name="Foot">The foot it stepped on.</param>
     internal sealed partial record Stepped(HorizontalDirection Direction, HorizontalDirection Foot) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Stepped(this, context);
     }
 
     /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
     internal sealed partial record Signal(TorizoCueKind Kind) : TorizoCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(TorizoCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Signal(this, context);
     }
 }

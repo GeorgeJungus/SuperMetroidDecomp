@@ -51,17 +51,6 @@ public sealed partial class PauseSelectorPresentation
             : throw new InvalidDataException($"The installed pause selector has no anchor {name}.");
     }
 
-    /// <summary>
-    /// Draws the frame <paramref name="look"/> shows for <paramref name="control"/>'s column from the pause sheet at the
-    /// control's anchor, in the selector's own colours (#1544).
-    /// </summary>
-    public void Draw(ScreenSprites entries, SpriteSheet sheet, PauseEquipmentControl control, PauseSelectorLook look)
-    {
-        Offset16<ScreenPixels> point = Anchor(control);
-        string frame = look.FrameOf(control.Category);
-        Ensure.NotNull(entries).AddImage(Ensure.NotNull(sheet).Frame(PauseSelectorAnchors.SheetFrameName(frame)), point, PictureShading.Standard);
-    }
-
     /// <summary>Validated selector parts passed into the installed representation.</summary>
     internal sealed partial record PauseSelectorParts
     {

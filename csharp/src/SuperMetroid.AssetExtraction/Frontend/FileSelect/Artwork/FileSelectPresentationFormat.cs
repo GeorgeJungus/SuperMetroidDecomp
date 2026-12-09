@@ -15,8 +15,6 @@ public static partial class FileSelectPresentationFormat
     /// the game shows it at, and 3 holds only the layout the game binds, the artwork being import data (#1638).
     /// </summary>
     public const int Version = 4;
-    /// <summary>Installed JSON filename for the slot fields, anchors and durations the game binds.</summary>
-    public const string FileName = "file-select.json";
     /// <summary>Supported file-select artwork JSON schema version.</summary>
     public const int ArtworkVersion = 1;
     /// <summary>The width in pixels of each menu page the import pictures.</summary>

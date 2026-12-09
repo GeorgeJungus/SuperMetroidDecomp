@@ -13,21 +13,4 @@ internal sealed partial class CeresElevatorShaftMain(CeresElevatorShaftRoomMainS
 {
     /// <summary>The shaft's turn and elevator, which the main steps and checks read.</summary>
     internal readonly CeresElevatorShaftRoomMainState shaft = shaft;
-
-    /// <inheritdoc/>
-    public RoomMainOutcome Run(RoomMainUpdate update)
-    {
-        CeresElevatorShaftRoomMainResult result = shaft.Step(
-            update.Player.Samus,
-            update.Room.Enemies.Ceres.CeresStatus == CeresEscapeStatus.ElevatorDoorDestroyed,
-            allowDeparture: update.AllowCeresElevatorDeparture);
-        if (result.TiltChanged)
-            update.Display.ActiveTurningFloor = result.Transform;
-        return result.Outcome switch
-        {
-            CeresShaftOutcome.ElevatorTookSamus => RoomMainOutcome.CeresElevatorTookSamus,
-            CeresShaftOutcome.Nothing => RoomMainOutcome.None,
-            _ => throw new InvalidOperationException($"Undefined {nameof(CeresShaftOutcome)} {result.Outcome}."),
-        };
-    }
 }

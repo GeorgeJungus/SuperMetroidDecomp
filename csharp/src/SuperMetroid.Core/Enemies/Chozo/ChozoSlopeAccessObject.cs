@@ -24,7 +24,4 @@ internal sealed partial class ChozoSlopeAccessObject : TerrainChangeObject
     /// <summary>The access closing: the slopes become spikes again.</summary>
     internal static ChozoSlopeAccessObject Blocking() =>
         new(ChozoStatueObjectDefinitions.BlockSlopeAccess, ChozoStatueObjects.RevertSlopesToSpikes);
-
-    /// <inheritdoc/>
-    private protected override void End(RoomObjectStepContext context) => _slopeChange(context.Level);
 }

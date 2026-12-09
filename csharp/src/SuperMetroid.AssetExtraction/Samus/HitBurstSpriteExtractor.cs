@@ -9,9 +9,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 public static partial class HitBurstSpriteExtractor
 {
-    /// <summary>Import-data filename for the burst's compositions, separate from the projectile and flare compositions.</summary>
-    public const string FileName = "hit-burst-compositions.json";
-
     /// <summary>Extracts the burst's four spritemaps' parts.</summary>
     /// <param name="bus">Supported-cartridge address space containing the burst's spritemaps.</param>
     /// <returns>UTF-8 JSON bytes containing the burst's sprite parts only.</returns>

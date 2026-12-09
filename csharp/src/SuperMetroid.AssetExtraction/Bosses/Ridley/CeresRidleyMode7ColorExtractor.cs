@@ -38,7 +38,4 @@ public static partial class CeresRidleyMode7ColorExtractor
             ZoomRows = rows,
         };
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static CeresRidleyFloorColorCatalog Decode(ISnesAddressSpace bus) => CeresRidleyMode7ColorFile.Compile(Document(bus));
 }

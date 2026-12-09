@@ -62,13 +62,4 @@ public sealed partial class RoomFxLayer3Pages
             RoomFxType.CeresHaze => throw new InvalidDataException($"Room-FX BG3 tilemap {type} is not an authored page."),
         _ => throw new InvalidDataException($"Room-FX BG3 tilemap {type} is not an authored page."),
     };
-
-    /// <summary>Strict camel-case settings that reject unknown or duplicate page properties.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

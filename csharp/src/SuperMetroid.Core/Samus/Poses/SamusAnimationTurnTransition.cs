@@ -7,9 +7,4 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// <param name="Pose">The pose the turn or landing ends in.</param>
 internal sealed partial record SamusAnimationTurnTransition(SamusPoseId Pose) : SamusAnimationCue
 {
-    /// <inheritdoc/>
-    internal override TResult Match<TContext, TResult>(SamusAnimationCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).TurnTransition(this, context);
-
-    /// <inheritdoc/>
-    internal override IReadOnlyList<SamusPoseId> PublishedPoses => [Pose];
 }

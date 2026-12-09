@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>
 /// The installed ending typewriter text (#1638): the item-percentage labels and the final message the game types. The
 /// panels' tiles and the Japanese subtitle, whose entries are the original's packed tile placements, are import data
-/// (<see cref="EndingTextDefinitions.ArtworkFileName"/>).
+/// (<c>EndingTextDefinitions.ArtworkFileName</c>).
 /// </summary>
 public sealed partial record EndingTypewriterDocument
 {

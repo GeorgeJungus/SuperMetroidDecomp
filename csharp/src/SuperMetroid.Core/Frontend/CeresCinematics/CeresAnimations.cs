@@ -3,7 +3,6 @@ using SuperMetroid.Core.Frontend.Intro;
 using A = SuperMetroid.Core.Frontend.CeresCinematics.CeresAnimation;
 using B = SuperMetroid.Core.Frontend.Intro.CinematicBeats<SuperMetroid.Core.Frontend.Intro.CinematicSpritePose, SuperMetroid.Core.Frontend.CeresCinematics.CeresCue>;
 using S = SuperMetroid.Core.Frontend.Intro.CinematicSpritePose;
-using W = SuperMetroid.Core.Frontend.Intro.CinematicBeats<SuperMetroid.Core.Frontend.Intro.CinematicSpritePose, SuperMetroid.Core.Frontend.CeresCinematics.CeresExplosionSpawnerCue>;
 
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
@@ -84,43 +83,6 @@ internal static partial class CeresAnimations
             [A.ZebesStarsLowerRight] = plays.Still(A.ZebesStarsLowerRight),
             [A.ZebesTitle] = plays.Through(A.ZebesTitle, AnimationEnd.Stops),
             [A.ZebesJapaneseTitle] = plays.Through(A.ZebesJapaneseTitle, AnimationEnd.Stops),
-        });
-
-    /// <summary>
-    /// The invisible explosion spawner's animation (#2489, #2541), which the destruction's setup starts: after its opening
-    /// wait it spawns the first wave; after a longer wait it plays its repeating blast once for each repeating blast's place
-    /// (<see cref="CeresExplosionDefinitions.RepeatingBlastPlaces"/>), each a short wait and then the next repeating blast,
-    /// so the first spawns on the first update of the stretch before the final wave; a short beat after the last it spawns
-    /// the final wave and ends.
-    /// </summary>
-    internal static CinematicAnimations<CeresAnimation, CinematicSpritePose, CeresExplosionSpawnerCue> ExplosionSpawner { get; } = new(
-        new Dictionary<CeresAnimation, IHidingAnimationBeat<CinematicSpritePose, CeresExplosionSpawnerCue>[]>
-        {
-            [A.ExplosionSpawner] =
-            [
-                W.Hide(128),
-                W.Raise(CeresExplosionSpawnerCue.SpawnInitialWave),
-                W.Hide(69),
-            ],
-            [A.ExplosionSpawnerRepeatingBlast] =
-            [
-                W.Hide(12),
-                W.Raise(CeresExplosionSpawnerCue.SpawnRepeatingBlast),
-            ],
-            [A.ExplosionSpawnerFinalWave] =
-            [
-                W.Hide(3),
-                W.Raise(CeresExplosionSpawnerCue.SpawnFinalWave),
-            ],
-        },
-        plays => new Dictionary<CeresAnimation, Animation<CeresAnimation>>
-        {
-            [A.ExplosionSpawner] = new(
-            [
-                plays.Whole(A.ExplosionSpawner),
-                plays.Repeated(A.ExplosionSpawnerRepeatingBlast, CeresExplosionDefinitions.RepeatingBlastPlaces.Count),
-                plays.Whole(A.ExplosionSpawnerFinalWave),
-            ], AnimationEnd.Stops),
         });
 
     /// <summary>A small explosion burning through its six pictures, three updates each.</summary>

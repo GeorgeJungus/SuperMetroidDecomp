@@ -8,11 +8,6 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public abstract partial record ColourEffect
 {
-    /// <summary>Only the effects below are colour effects.</summary>
-    private protected ColourEffect()
-    {
-    }
-
     /// <summary>The colour an ink showing <paramref name="shown"/> shows under the effect, any fade blended by <paramref name="blend"/>.</summary>
     /// <param name="shown">The colour the ink shows before the effect.</param>
     /// <param name="blend">The backend's blending of a fade's colours.</param>

@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Spatial;
 /// <summary>An unsigned sixteen-bit size or half-extent (radius) within one coordinate space.</summary>
 /// <remarks>
 /// This type is the one owner of the spatial family's size representation: sizes and radii share the sixteen-bit
-/// axes of <see cref="Position16{TSpace}"/> (<c>docs/spatial-types.md</c>, "Shapes"). The wrap is
+/// axes of <see cref="Position16{TSpace}"/>. The wrap is
 /// gameplay-observable: a radius is added to and subtracted from wrapping coordinates to find an actor's edges, and
 /// some actors store a negated contour as their radius (the Mama Turtle's shell), which the game then compares
 /// unsigned as a large extent.
@@ -29,9 +29,6 @@ public readonly partial record struct Extent16<TSpace>
 
     /// <summary>No extent.</summary>
     public static Extent16<TSpace> Zero => default;
-
-    /// <summary>Replaces the X extent with a size that must already lie in 0 through 65535.</summary>
-    public Extent16<TSpace> WithX(int x) => this with { X = checked((ushort)x) };
 
     /// <summary>Replaces the Y extent with a size that must already lie in 0 through 65535.</summary>
     public Extent16<TSpace> WithY(int y) => this with { Y = checked((ushort)y) };

@@ -7,8 +7,5 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal sealed partial record SamusAnimationLoopUnlessLowEnergy : SamusAnimationCue
 {
     /// <inheritdoc/>
-    internal override TResult Match<TContext, TResult>(SamusAnimationCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).LoopUnlessLowEnergy(this, context);
-
-    /// <inheritdoc/>
     internal override bool ContinuesToNextSegment => true;
 }

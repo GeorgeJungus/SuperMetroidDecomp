@@ -62,8 +62,4 @@ internal static partial class RoomEnemyAuxiliaryDefinitionCatalog
         [EnemyDefinitionId.MotherBrainTubes] = MotherBrainTubes,
         [EnemyDefinitionId.CeresGetawayChamberWall] = CeresGetawayChamberWall,
     };
-
-    /// <summary>Looks up one dynamic actor's definition.</summary>
-    internal static bool TryGet(EnemyDefinitionId definitionId, out RoomEnemyDefinition definition) =>
-        Definitions.TryGetValue(definitionId, out definition);
 }

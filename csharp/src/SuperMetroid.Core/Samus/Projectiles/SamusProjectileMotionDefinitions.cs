@@ -7,9 +7,6 @@ internal static partial class SamusProjectileMotionDefinitions
     /// The horizontal and vertical speed every beam combination launches at: four pixels an update.
     /// </summary>
     internal static readonly SignedEightEight CardinalSpeed = SignedEightEight.FromPixels(4);
-
-    /// <summary>The most rows below its top row a Wave shot's leading edge may reach and still scan terrain: one reaching further scans none.</summary>
-    internal const int WaveScanLongestReach = 15;
     /// <summary>
     /// How far, in pixels, a beam or missile may fly above or left of the view before its flight deletes it: the
     /// movement window's apron on those sides.
@@ -24,11 +21,6 @@ internal static partial class SamusProjectileMotionDefinitions
     internal static readonly SignedEightEight DiagonalSpeed = SignedEightEight.FromPixelFraction(683, 256);
     /// <summary>The base speed a fired missile ignites at: one pixel per update.</summary>
     internal static readonly SignedEightEight MissileIgnitionSpeed = SignedEightEight.FromPixels(1);
-    /// <summary>
-    /// The base speed a reflected missile re-ignites at: one pixel per update plus the head start the reflection
-    /// leaves, a little under a pixel.
-    /// </summary>
-    internal static readonly SignedEightEight ReflectedMissileIgnitionSpeed = SignedEightEight.FromPixelFraction(31, 16);
 
     /// <summary>
     /// What each of the ten firing directions adds to a projectile's velocity on every update: a beam (and a missile,

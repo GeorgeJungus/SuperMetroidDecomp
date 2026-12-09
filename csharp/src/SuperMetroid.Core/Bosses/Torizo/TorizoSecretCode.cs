@@ -21,16 +21,4 @@ internal sealed partial record TorizoSecretCode(
     GameplayAction Chord, int Energy, int ReserveEnergy, int Missiles, int SuperMissiles, int PowerBombs,
     SamusEquipmentFlags Items, SamusBeamFlags Beams)
 {
-    /// <summary>Gives <paramref name="samus"/> the loadout.</summary>
-    internal void GrantTo(SamusState samus)
-    {
-        Ensure.NotNull(samus);
-        samus.Health = samus.MaxHealth = Energy;
-        samus.ReserveEnergy = samus.MaxReserveEnergy = ReserveEnergy;
-        samus.Missiles = samus.MaxMissiles = Missiles;
-        samus.SuperMissiles = samus.MaxSuperMissiles = SuperMissiles;
-        samus.PowerBombs = samus.MaxPowerBombs = PowerBombs;
-        samus.EquippedItems = samus.CollectedItems = Items;
-        samus.EquippedBeams = samus.CollectedBeams = Beams;
-    }
 }

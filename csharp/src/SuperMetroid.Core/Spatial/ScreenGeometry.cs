@@ -13,9 +13,6 @@ public static partial class ScreenGeometry
     /// <summary>The screen's height in pixels.</summary>
     public const int ScreenHeightPixels = 224;
 
-    /// <summary>The screen: <see cref="ScreenWidthPixels"/> by <see cref="ScreenHeightPixels"/>.</summary>
-    public static Extent16<ScreenPixels> ScreenSize => new(ScreenWidthPixels, ScreenHeightPixels);
-
     /// <summary>The height of the gameplay HUD band across the top of the screen.</summary>
     public const int GameplayHudHeightPixels = 32;
 

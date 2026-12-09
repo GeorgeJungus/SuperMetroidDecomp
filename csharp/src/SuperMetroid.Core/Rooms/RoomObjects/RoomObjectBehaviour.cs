@@ -6,8 +6,4 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </summary>
 internal abstract partial class RoomObjectBehaviour
 {
-    /// <summary>Advances the object by one room-object update.</summary>
-    /// <param name="place">The object's place in the update order, which holds its block and its identity.</param>
-    /// <param name="context">The update: the room's objects, its level and what the update reads from the frame.</param>
-    internal abstract void Update(RoomObjectPlace place, RoomObjectStepContext context);
 }

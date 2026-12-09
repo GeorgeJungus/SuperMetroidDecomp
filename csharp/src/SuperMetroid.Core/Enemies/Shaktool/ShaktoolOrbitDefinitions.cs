@@ -12,22 +12,11 @@ internal static partial class ShaktoolOrbitDefinitions
     /// </summary>
     internal const int ConvergenceShares = 64;
 
-    /// <summary>
-    /// The direction the centre segment's head aims for each eighth of the turn its neighbours' midpoint lies in, in turn
-    /// order: each direction's eighth opens eight steps before it.
-    /// </summary>
-    internal static TurnArcs<CompassDirection> Orientations { get; } = new(TrigonometryAngle.Wrapped(-8),
-        CompassDirection.Up, CompassDirection.UpRight, CompassDirection.Right, CompassDirection.DownRight,
-        CompassDirection.Down, CompassDirection.DownLeft, CompassDirection.Left, CompassDirection.UpLeft);
-
     /// <summary>The curl progress installed when the centre reaches its target angle: 120 whole steps.</summary>
     internal static RotationAngle StraighteningStart { get; } = RotationAngle.FromSteps(120);
 
     /// <summary>Once the curl progress reaches 240 whole steps, the chain starts straightening.</summary>
     internal static RotationAngle StraighteningThreshold { get; } = RotationAngle.FromSteps(240);
-
-    /// <summary>The fraction middle segments reset to on an endpoint swap: half a pixel.</summary>
-    internal static PixelFraction SwapFraction => PixelFraction.Half;
 
     /// <summary>
     /// How far across a segment sits from the one before it at each step of its orbit angle: the orbit's authored sine,

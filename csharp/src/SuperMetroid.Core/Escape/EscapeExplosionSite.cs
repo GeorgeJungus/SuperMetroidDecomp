@@ -29,21 +29,6 @@ public abstract partial class EscapeExplosionSite
     /// <summary>The updates of the frame clock's counter on which the site sets off an explosion.</summary>
     internal UpdateCadence Cadence { get; }
 
-    /// <summary>Whether an explosion goes off only over a block that shows scenery.</summary>
-    private protected abstract bool OnlyOverScenery { get; }
-
-    /// <summary>Whether an explosion placed over <paramref name="block"/> of <paramref name="level"/> goes off.</summary>
-    internal bool GoesOffOver(RoomLevelData level, Position16<RoomBlocks> block) =>
-        !OnlyOverScenery || Ensure.NotNull(level).GetObjectCollisionBlock(block).Terrain.Appearance.Shows != RoomBlockShown.Nothing;
-
-    /// <summary>The kind an explosion over <paramref name="block"/> shows when its random draw leaves the kind open.</summary>
-    internal RoomEffectActorKind KindLeftOpen(Position16<RoomBlocks> block) =>
-        _kindsLeftOpenByColumnPhase[block.X % _kindsLeftOpenByColumnPhase.Count];
-
-    /// <summary>What the room's quake does on every update the site's room main runs, after the explosions.</summary>
-    /// <param name="earthquake">The room's earthquake.</param>
-    internal virtual void AfterExplosions(RoomEarthquake earthquake) => Ensure.NotNull(earthquake);
-
     /// <summary>Under Zebes's sky: an explosion at the outdoor cadence over scenery, the room's quake kept shaking.</summary>
     public static EscapeExplosionSite Outdoors { get; } = new OutdoorSite();
 
@@ -57,18 +42,11 @@ public abstract partial class EscapeExplosionSite
     private sealed partial class OutdoorSite() : EscapeExplosionSite(ZebesEscapeDefinitions.OutdoorExplosion,
         ZebesEscapeExplosionDefinitions.OutdoorKindsLeftOpenByColumnPhase)
     {
-        /// <inheritdoc/>
-        private protected override bool OnlyOverScenery => true;
-
-        /// <inheritdoc/>
-        internal override void AfterExplosions(RoomEarthquake earthquake) => Ensure.NotNull(earthquake).KeepShaking();
     }
 
     /// <summary>The indoor site: an explosion goes off anywhere, and one whose random draw leaves its kind open is a small explosion.</summary>
     private sealed partial class IndoorSite() : EscapeExplosionSite(ZebesEscapeDefinitions.IndoorExplosion,
         [ZebesEscapeExplosionDefinitions.IndoorKindLeftOpen])
     {
-        /// <inheritdoc/>
-        private protected override bool OnlyOverScenery => false;
     }
 }

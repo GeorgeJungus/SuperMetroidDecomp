@@ -23,13 +23,4 @@ public readonly partial record struct UpdateAlternation
 
     /// <summary>How many counts each half of the alternation lasts.</summary>
     public int CountsEachWay { get; }
-
-    /// <summary>Whether the alternation is in its second half when its count reads <paramref name="count"/>.</summary>
-    /// <param name="count">The count that paces the alternation.</param>
-    public bool IsInSecondHalfAt(int count)
-    {
-        int length = 2 * CountsEachWay;
-        int place = ((count % length) + length) % length;
-        return place >= CountsEachWay;
-    }
 }

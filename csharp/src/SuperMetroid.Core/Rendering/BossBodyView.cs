@@ -11,12 +11,4 @@ namespace SuperMetroid.Core.Rendering;
 /// <param name="Scroll">The body pixel the screen's top-left corner shows, a signed position.</param>
 public sealed partial record BossBodyView(ShownBossBody Body, Offset16<BackgroundPixels> Scroll)
 {
-    /// <summary>How the body's lines move sideways, line by line, or null where every line shows <see cref="Scroll"/>.</summary>
-    public LineScroll? Horizontal { get; init; }
-
-    /// <summary>How the body's lines move up and down, line by line, or null where every line shows <see cref="Scroll"/>.</summary>
-    public LineScroll? Vertical { get; init; }
-
-    /// <summary>How the body is pixelated: none, or Phantoon's blocks as he appears and fades.</summary>
-    public BackgroundPixelation Pixelation { get; init; } = BackgroundPixelation.Unpixelated;
 }

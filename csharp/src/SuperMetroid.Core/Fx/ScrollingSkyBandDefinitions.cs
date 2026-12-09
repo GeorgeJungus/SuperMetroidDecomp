@@ -24,9 +24,6 @@ public static partial class ScrollingSkyBandDefinitions
     /// <summary>The fastest drift, a pixel and a quarter a frame, which two bands share.</summary>
     internal static SkyDrift Fastest { get; } = new(SignedSixteenSixteen.FromPixelFraction(5, 4));
 
-    /// <summary>Every drift the sky's bands move with.</summary>
-    public static ImmutableArray<SkyDrift> Drifts { get; } = [Still, Slowest, Slow, Fast, Fastest];
-
     /// <summary>The sky's bands from the top of the room down, each ending where the next begins and the last at <see cref="EndRow"/>.</summary>
     public static ImmutableArray<SkyBand> Bands { get; } =
     [

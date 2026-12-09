@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// <summary>Phantoon's typed part animations (#641), in authored order.</summary>
 internal enum PhantoonPartSegment
 {
-    /// <summary>His body's still picture; which of its parts are hittable is his fight's <see cref="PhantoonBodyHitArea"/>.</summary>
+    /// <summary>His body's still picture; which of its parts are hittable is his fight's <c>PhantoonBodyHitArea</c>.</summary>
     Body,
     /// <summary>The eye opening, then the materialization sound and eye tracking.</summary>
     EyeOpen,

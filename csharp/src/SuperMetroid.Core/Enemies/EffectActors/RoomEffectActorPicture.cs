@@ -18,9 +18,6 @@ internal readonly partial record struct RoomEffectActorPicture
     /// <summary>The enemy-sheet frame the picture is, or null for a hit burst's.</summary>
     internal EnemyFrameId? EnemyFrame => picture is EnemySheetPicture enemy ? enemy.Frame : null;
 
-    /// <summary>The hit-burst sprite of Samus's the picture is, or null for an enemy-sheet frame.</summary>
-    internal ProjectileSpriteId? HitBurst => picture is HitBurstPicture burst ? burst.Sprite : null;
-
     /// <summary>The picture of enemy-sheet frame <paramref name="frame"/>.</summary>
     internal static RoomEffectActorPicture OfEnemyFrame(EnemyFrameId frame) => new(new EnemySheetPicture(frame));
 

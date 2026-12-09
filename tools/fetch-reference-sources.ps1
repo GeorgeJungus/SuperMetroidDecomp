@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param()
-# Ensures the pinned public reference sources that verification reads exist in this checkout:
+# Ensures the pinned public reference sources that findings are cross-checked against exist in this checkout:
 #   upstream-disassembly  InsaneFirebat/sm_disassembly (annotated 65816 disassembly)
 #   upstream-sm           snesrev/sm (native C reconstruction)
 # Pins are recorded in README.md. Both directories are gitignored. A worktree clones from the

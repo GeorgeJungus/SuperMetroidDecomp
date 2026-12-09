@@ -15,7 +15,4 @@ public sealed partial class InstalledRoomObjectPictures : IRoomObjectFamilyPictu
 
     /// <summary>Every draw's picture, keyed by the draw.</summary>
     internal RoomObjectFrameImages<RoomObjectDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures => Images.All;
 }

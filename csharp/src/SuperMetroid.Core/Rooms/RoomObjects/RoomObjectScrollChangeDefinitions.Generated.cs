@@ -5,7 +5,7 @@ using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
-/// <summary>Explicit ordered room-scroll state writes; regenerate with tools/generate-room-object-population-definitions.ps1.</summary>
+/// <summary>Explicit ordered room-scroll state writes. Written by a generator deleted with the Classic game.</summary>
 internal static partial class RoomObjectScrollChangeDefinitions
 {
     /// <summary>Each scroll change's ordered writes, each screen by its column and row in the change's room.</summary>

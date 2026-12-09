@@ -25,19 +25,6 @@ internal sealed partial class ChozoStatueObjects : IChozoStatueHand
     /// <summary>The room's liquid, which the Lower Norfair statue lowers.</summary>
     private readonly IRoomLiquid _roomFx;
 
-    /// <summary>Binds Chozo hand behavior to its room services and room objects.</summary>
-    /// <param name="system">The room's system and event state.</param>
-    /// <param name="area">The room's area.</param>
-    /// <param name="roomFx">The room's liquid.</param>
-    /// <param name="places">The room's room objects.</param>
-    internal ChozoStatueObjects(SharedGameState system, AreaId area, IRoomLiquid roomFx, RoomObjectPlaceList places)
-    {
-        _system = system;
-        _area = area;
-        _roomFx = roomFx;
-        _places = places;
-    }
-
     /// <summary>
     /// Samus touching the hand: she is still stopped by the solid block, and an admitted touch turns the hand block to
     /// air and wakes the statue.
@@ -98,26 +85,6 @@ internal sealed partial class ChozoStatueObjects : IChozoStatueHand
 
         place.Block = spawn.Block;
         place.Become(roomObject);
-        request.RoomObject.SetUp(spawn);
-    }
-
-    /// <summary>
-    /// Spawns the statue's hand <paramref name="request"/> names at its block, at the first free place in the update
-    /// order, and runs its setup; the spawned hand's block then wakes <paramref name="hand"/>.
-    /// </summary>
-    /// <remarks>When the room is full nothing is spawned or changed (<see cref="Compatibility.RoomObjectPlaces"/>).</remarks>
-    internal void SpawnChozoStatueHand(RoomLevelData level, RoomObjectSpawnRequest<ChozoStatueHandObject> request, ChozoStatueHandTrigger hand)
-    {
-        Ensure.NotNull(level);
-        Ensure.NotNull(hand);
-        var spawn = new ChozoStatueObjectSpawn(this, level, level.GridBlock(request.Block));
-        RoomObjectBehaviour roomObject = request.RoomObject.Create(spawn);
-        if (_places.Spawn() is not { } place)
-            return;
-
-        place.Block = spawn.Block;
-        place.Become(roomObject);
-        _hands.Add(hand.Site, hand);
         request.RoomObject.SetUp(spawn);
     }
 

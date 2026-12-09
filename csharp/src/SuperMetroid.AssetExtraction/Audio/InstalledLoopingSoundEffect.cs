@@ -6,10 +6,4 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// <param name="Layers">The channels' layers.</param>
 public sealed partial record InstalledLoopingSoundEffect(IReadOnlyList<InstalledLoopingSoundEffectLayer> Layers) : InstalledSoundEffectShape
 {
-    /// <inheritdoc/>
-    public override SoundEffectClipShape PlayedShape() =>
-        new LoopingSoundEffectClip([.. Layers.Select(layer => new LoopingSoundEffectLayer(layer.Clip, layer.LoopStart))]);
-
-    /// <inheritdoc/>
-    public override IEnumerable<AudioClipFile> Clips() => Layers.Select(layer => layer.Clip);
 }

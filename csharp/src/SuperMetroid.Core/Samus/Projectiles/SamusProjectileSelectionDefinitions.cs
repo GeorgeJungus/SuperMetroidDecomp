@@ -79,10 +79,6 @@ internal static partial class SamusProjectileSelectionDefinitions
             [SamusProjectileDirection.UpLeft] = SamusProjectileSegment.BombExplosion,
         };
 
-    /// <summary>The Murder Beam's shot's animation by direction (<see cref="MurderBeamDirectionAnimations"/>).</summary>
-    internal static readonly MurderBeamDirectionAnimations<SamusProjectileDirection, SamusProjectileSegment> MurderBeamAnimations =
-        new(MurderBeamDirectionAnimations);
-
     /// <summary>The kind of each placed bomb.</summary>
     internal static readonly IdentityTable<SamusBombKind, SamusProjectileKind> Bombs = new(
         new Dictionary<SamusBombKind, SamusProjectileKind>
@@ -94,7 +90,7 @@ internal static partial class SamusProjectileSelectionDefinitions
     /// <summary>
     /// The kind of each special attack's particles, by the beam combination that fires it: Wave, Spazer and Plasma alone.
     /// The Ice attack's particles are charged Ice shots instead, and no other combination fires a special attack
-    /// (<see cref="SamusComboMechanics.ComboKind"/>).
+    /// (<c>SamusComboMechanics.ComboKind</c>).
     /// </summary>
     internal static readonly IReadOnlyDictionary<SamusBeamCombination, SamusProjectileKind> SpecialAttacks =
         new Dictionary<SamusBeamCombination, SamusProjectileKind>

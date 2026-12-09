@@ -20,10 +20,4 @@ public readonly partial record struct MotherBrainRainbowImage
 
     /// <summary>Every image of the cycle, in order: the ten the rainbow steps through.</summary>
     public static IReadOnlyList<MotherBrainRainbowImage> All { get; } = [.. Enumerable.Range(0, Artwork.MotherBrainRainbowColourFormat.RainbowFrameCount).Select(step => new MotherBrainRainbowImage(step))];
-
-    /// <summary>
-    /// The cycle at its first image, where her beam's colours start and start again (#2470): each of the rainbow's colour
-    /// steps shows the image the cycle stands at and moves it on to the next, the first after the last.
-    /// </summary>
-    public static ListStep<MotherBrainRainbowImage> CycleStart => ListStep<MotherBrainRainbowImage>.FirstOf(All);
 }

@@ -7,12 +7,4 @@ namespace SuperMetroid.Core.Enemies.BossBodies;
 /// </summary>
 internal interface IBossBodyShowing
 {
-    /// <summary>The room pixel each of the body's installed frames lies against, or null while the boss places none.</summary>
-    Position16<RoomPixels>? BodyPlacement { get; }
-
-    /// <summary>Whether the body shows nothing this frame.</summary>
-    bool BodyHidden { get; }
-
-    /// <summary>Whether the boss hides the room's background layer this frame (#2571); no boss does unless it says so.</summary>
-    bool HidesBackgroundLayer => false;
 }

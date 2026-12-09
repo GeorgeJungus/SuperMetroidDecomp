@@ -26,7 +26,7 @@ public sealed partial record InstalledSheetFrameDocument
 
     /// <summary>
     /// Whether every pixel of the frame blends with what lies behind it when drawn as a sprite (#1633), as
-    /// <see cref="SpriteSheetFrame.Blends"/> keeps it; absent for a frame that does not, and for every frame of a sheet not
+    /// <c>SpriteSheetFrame.Blends</c> keeps it; absent for a frame that does not, and for every frame of a sheet not
     /// drawn as sprites.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

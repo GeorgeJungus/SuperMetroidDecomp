@@ -1,5 +1,5 @@
 # The application host a .NET project builds, as MSBuild evaluates it: its output directory under its own target
-# framework (#1690). Dot-source this file; run-verification.ps1 and render-movie-videos.ps1 share it.
+# framework (#1690). Dot-source this file; godot/assets.ps1 uses it.
 
 # Evaluates the project as the build just did and returns the full path of the application host it builds.
 function Resolve-ProjectExecutable([string] $ProjectFile) {

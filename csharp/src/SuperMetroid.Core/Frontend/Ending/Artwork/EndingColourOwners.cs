@@ -14,10 +14,6 @@ internal static partial class EndingColourOwners
     /// <summary>What each shade family is authored for, by the family's name.</summary>
     private static readonly FrozenDictionary<string, ShadeOwners> ByEffect = Listed();
 
-    /// <summary>The colouring each actor colouring's drawn shade names.</summary>
-    private static readonly FrozenDictionary<PictureShade, EndingSpriteColouring> Colourings =
-        Enum.GetValues<EndingSpriteColouring>().ToFrozenDictionary(EndingShades.Drawn);
-
     /// <summary>Whether the pictures of the actors drawn in <paramref name="colouring"/> show <paramref name="shade"/>.</summary>
     /// <exception cref="InvalidDataException">The shade is of no colour effect the ending shows.</exception>
     internal static bool Shows(EndingSpriteColouring colouring, PictureShade shade) => OwnersOf(shade).Actors.Contains(colouring);
@@ -25,13 +21,6 @@ internal static partial class EndingColourOwners
     /// <summary>Whether <paramref name="scenery"/> shows <paramref name="shade"/>.</summary>
     /// <exception cref="InvalidDataException">The shade is of no colour effect the ending shows.</exception>
     internal static bool Shows(EndingScenery scenery, PictureShade shade) => OwnersOf(shade).Scenery.Contains(scenery);
-
-    /// <summary>The colouring whose drawn shade is <paramref name="drawn"/>.</summary>
-    /// <exception cref="InvalidDataException">The shade is no ending actor colouring's drawn shade.</exception>
-    internal static EndingSpriteColouring ColouringOf(PictureShade drawn) =>
-        Colourings.TryGetValue(drawn, out EndingSpriteColouring colouring)
-            ? colouring
-            : throw new InvalidDataException($"Shade {drawn.Key} is no ending actor colouring's drawn shade.");
 
     /// <summary>What the family of <paramref name="shade"/> is authored for.</summary>
     /// <exception cref="InvalidDataException">The shade is of no colour effect the ending shows.</exception>

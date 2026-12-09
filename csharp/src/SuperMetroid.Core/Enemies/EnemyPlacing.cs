@@ -17,8 +17,4 @@ public abstract partial record EnemyPlacing
 
     /// <summary>An entry whose enemy its species' setup places.</summary>
     public static EnemyPlacing BySetup { get; } = new EnemyPlacedBySetup();
-
-    /// <summary>The position a spawn gives an enemy whose place stands at <paramref name="current"/>.</summary>
-    /// <param name="current">Where the place stands before the spawn, fraction of a pixel included.</param>
-    internal abstract FixedPosition<RoomPixels> Place(FixedPosition<RoomPixels> current);
 }

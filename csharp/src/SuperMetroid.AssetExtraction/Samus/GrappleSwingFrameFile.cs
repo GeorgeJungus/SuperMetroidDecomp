@@ -11,14 +11,6 @@ public static partial class GrappleSwingFrameFile
     /// <summary>Supported revision of the displayed-frame JSON schema: one frame for each swing direction.</summary>
     public const int Version = 2;
 
-    /// <summary>Strict camel-case JSON settings for the editable swing-direction document.</summary>
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Validates the displayed picture of every swing direction <paramref name="document"/> holds.</summary>
     /// <exception cref="InvalidDataException">The version or a frame is invalid.</exception>
     internal static InstalledGrappleSwingFrames Compile(GrappleSwingFrameDocument document)

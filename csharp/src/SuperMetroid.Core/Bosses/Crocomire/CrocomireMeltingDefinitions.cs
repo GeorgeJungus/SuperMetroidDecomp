@@ -6,12 +6,6 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 /// </summary>
 internal static partial class CrocomireMeltingDefinitions
 {
-    /// <summary>
-    /// Steps each dissolve pass takes: one column of the melt image is erased per step, in a fixed order over all its
-    /// columns, and the step count is the picture each band shows.
-    /// </summary>
-    public const int ColumnCount = 49;
-
     /// <summary>Bands of each melt image, one eight-pixel row of the image each.</summary>
     public const int MeltImageBandCount = 6;
 
@@ -37,12 +31,6 @@ internal static partial class CrocomireMeltingDefinitions
     public const int LowestDistortionSourceRow = 88;
 
     /// <summary>
-    /// The lines the melt's stretch can reach, counted from the first gameplay line: the band starts and ends within
-    /// them, and those below the screen are never shown.
-    /// </summary>
-    public const int DistortionLines = 256;
-
-    /// <summary>
     /// The height in the room from which down only the top row of Crocomire's melting body stands above the acid, so his
     /// melting pictures show that row alone: the height at which a sink into the acid ends.
     /// </summary>
@@ -57,9 +45,6 @@ internal static partial class CrocomireMeltingDefinitions
     /// </summary>
     public const int TopThreeRowsAboveAcidY = TopTwoRowsAboveAcidY - CrocomireBridgeCollapseDefinitions.MeltRowHeight;
 
-    /// <summary>How far below his body his melting tongue is placed, in pixels (#2182).</summary>
-    internal const int TongueBelowBody = 16;
-
     /// <summary>How far right his melting body shakes, in pixels, on every other half of the shake's count.</summary>
     internal const int ShakeOffset = 4;
 
@@ -71,7 +56,4 @@ internal static partial class CrocomireMeltingDefinitions
 
     /// <summary>The highest source row the distortion climbs to; a climb that would pass it starts over here, or ends the stretch once it is steepest.</summary>
     internal const int DistortionSourceTop = 16;
-
-    /// <summary>How far above his tongue, in pixels, the melt's band starts.</summary>
-    internal const int BandAboveTongue = 72;
 }

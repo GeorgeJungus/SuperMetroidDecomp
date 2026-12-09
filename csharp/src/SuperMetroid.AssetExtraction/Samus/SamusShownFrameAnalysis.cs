@@ -273,7 +273,7 @@ internal sealed partial class SamusShownFrameAnalysis
 
     /// <summary>
     /// The frames the paths made for <paramref name="pose"/> publish for it, given the frames it shows so far, each as
-    /// <see cref="SamusDrainedState"/> or the spin's wall contact writes it. Their frames are the pose's own animation; a
+    /// <c>SamusDrainedState</c> or the spin's wall contact writes it. Their frames are the pose's own animation; a
     /// frame they write on a cue's place or past the animation draws the pose's nearest picture frame before it.
     /// </summary>
     private List<SamusPublishedFrame> AuthoredPublications(SamusPoseId pose)

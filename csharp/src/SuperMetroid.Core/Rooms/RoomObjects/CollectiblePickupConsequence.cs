@@ -21,32 +21,19 @@ public abstract partial record CollectiblePickupConsequence
     /// <summary>A suit pickup, whose transformation to <paramref name="suit"/> starts once its message closes.</summary>
     public static CollectiblePickupConsequence TransformsSuit(SamusSuitPickupKind suit) => new SuitTransformation(suit);
 
-    /// <summary>Applies the consequence through <paramref name="consequences"/>.</summary>
-    internal abstract void Apply(ICollectiblePickupConsequences consequences);
-
     /// <summary>A pickup whose inventory is all it changes.</summary>
     private sealed partial record NoChange : CollectiblePickupConsequence
     {
-        /// <inheritdoc/>
-        internal override void Apply(ICollectiblePickupConsequences consequences)
-        {
-        }
     }
 
     /// <summary>A beam pickup.</summary>
     private sealed partial record EquippedBeams : CollectiblePickupConsequence
     {
-        /// <inheritdoc/>
-        internal override void Apply(ICollectiblePickupConsequences consequences) =>
-            Ensure.NotNull(consequences).ShowEquippedBeamColours();
     }
 
     /// <summary>A suit pickup.</summary>
     /// <param name="Suit">The suit the transformation reveals.</param>
     private sealed partial record SuitTransformation(SamusSuitPickupKind Suit) : CollectiblePickupConsequence
     {
-        /// <inheritdoc/>
-        internal override void Apply(ICollectiblePickupConsequences consequences) =>
-            Ensure.NotNull(consequences).AwaitSuitTransformation(Suit);
     }
 }

@@ -3,8 +3,8 @@ namespace SuperMetroid.Core.Spatial;
 /// <summary>An unsigned sixteen-bit position whose axes wrap past 65535.</summary>
 /// <remarks>
 /// This type is the one owner of the room-coordinate wrap: room, scroll and grid positions wrap at sixteen bits per
-/// axis, and the game's behaviour at room edges, in door transitions and in the reproduced glitches depends on it
-/// (<c>docs/spatial-types.md</c>). Its translation operators and <see cref="Wrapped"/> are the only places that wrap
+/// axis, and the game's behaviour at room edges, in door transitions and in the reproduced glitches depends on it.
+/// Its translation operators and <see cref="Wrapped"/> are the only places that wrap
 /// is computed for a whole position; <see cref="CoordinateAxis"/> states it for one axis.
 /// </remarks>
 /// <typeparam name="TSpace">The coordinate space; positions in different spaces never convert implicitly.</typeparam>

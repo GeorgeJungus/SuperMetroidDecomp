@@ -14,15 +14,6 @@ public static partial class RoomEarthquakeDefinitions
     public static ImmutableArray<EarthquakeSide> ShakeSides { get; } =
         [EarthquakeSide.Far, EarthquakeSide.Far, EarthquakeSide.Near, EarthquakeSide.Near];
 
-    /// <summary>Updates for which an enemy retains one applied shake displacement.</summary>
-    public const int EnemyShakeDuration = 2;
-
-    /// <summary>
-    /// The frames a sustained earthquake keeps shaking at least (<see cref="RoomEarthquake.Sustain"/>): rising lava and
-    /// acid and the Tourian statues renew their earthquake for this long every update they shake the room.
-    /// </summary>
-    public const int SustainedShakeFrames = 32;
-
     /// <summary>
     /// The light side-to-side shake of the foreground alone that a room no producer has shaken yet shows when it is made
     /// to shake: the Zebes escape's continuous shaking before its rumbles give a shake. It is the shake a new game
@@ -30,26 +21,4 @@ public static partial class RoomEarthquakeDefinitions
     /// </summary>
     public static readonly EarthquakeShake UnshakenRoomShake =
         new(EarthquakeStrength.Light, EarthquakeDirection.Horizontal, EarthquakeReach.RoomBlocks);
-
-    /// <summary>The medium side-to-side earthquake, enemies included, every active lava or acid rise sustains.</summary>
-    public static readonly EarthquakeShake RisingLiquidShake =
-        new(EarthquakeStrength.Medium, EarthquakeDirection.Horizontal, EarthquakeReach.RoomBlocksSceneryAndEnemies);
-
-    /// <summary>
-    /// Base delays, in updates, between rising lava's or acid's repeated rumble sounds, in emission order. The live random
-    /// <see cref="RisingLiquidSoundJitter"/> is added at each emission.
-    /// </summary>
-    /// <remarks>
-    /// The authored irregular rhythm of the repeated rumble sound: each emission takes the next delay, whatever the
-    /// rumble's strength or Samus's place, and the cycle has neither a ramp nor a repeating half. The live random jitter
-    /// varies it further.
-    /// </remarks>
-    public static IReadOnlyList<int> RisingLiquidSoundBaseDelays { get; } =
-        [1, 3, 2, 1, 1, 2, 2, 1];
-
-    /// <summary>
-    /// The random selection, read from the current sample without drawing, of the extra updates added to a rumble
-    /// sound's base delay: 0 through 3.
-    /// </summary>
-    internal static readonly RandomSampleField RisingLiquidSoundJitter = RandomSampleField.OneOf(4);
 }

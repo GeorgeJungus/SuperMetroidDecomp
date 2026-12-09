@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Assets;
 /// shows nothing is not installed at all (#1636): a picture with no in-front part has nothing in front, and one with no
 /// part behind has nothing behind. A picture that shows nothing at all is named by the sheet as one that shows nothing,
 /// so the draw that chooses it draws nothing, and a picture the sheet neither installs nor names is missing
-/// (<see cref="SpriteSheet.HoldsPicture"/>, <see cref="SpriteSheet.Picture"/>).
+/// (<c>SpriteSheet.HoldsPicture</c>, <c>SpriteSheet.Picture</c>).
 /// </summary>
 public static partial class PictureParts
 {

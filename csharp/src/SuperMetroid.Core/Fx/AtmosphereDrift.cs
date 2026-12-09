@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Fx;
 
-/// <summary>The rain's sideways drift under its randomly chosen wind (#1415, <see cref="AtmosphereDriftDefinitions.RainWindDraw"/>).</summary>
+/// <summary>The rain's sideways drift under its randomly chosen wind (#1415, <c>AtmosphereDriftDefinitions.RainWindDraw</c>).</summary>
 public static partial class AtmosphereDrift
 {
     /// <summary>The rain's sideways velocity a frame under <paramref name="wind"/>: negative blows it left.</summary>

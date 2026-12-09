@@ -28,25 +28,4 @@ public static partial class ShotBlockReactionDefinitions
             [ShootableReaction.IgnoresShots] = ShotBlockReaction.Nothing,
             [ShootableReaction.NothingWhenSolid] = ShotBlockReaction.Nothing,
         };
-
-    /// <summary>
-    /// The reactions every weapon's scan hands to the shot-block response: the breaks, the Power Bomb and Super Missile
-    /// blocks and the empty reaction.
-    /// </summary>
-    public static readonly IReadOnlySet<ShootableReaction> WeaponReactions = new HashSet<ShootableReaction>
-    {
-        ShootableReaction.RespawningBreak1x1, ShootableReaction.RespawningBreak2x1,
-        ShootableReaction.RespawningBreak1x2, ShootableReaction.RespawningBreak2x2,
-        ShootableReaction.PermanentBreak1x1, ShootableReaction.PermanentBreak2x1,
-        ShootableReaction.PermanentBreak1x2, ShootableReaction.PermanentBreak2x2,
-        ShootableReaction.RespawningPowerBombBlock, ShootableReaction.PermanentPowerBombBlock,
-        ShootableReaction.RespawningSuperMissileBlock, ShootableReaction.PermanentSuperMissileBlock,
-        ShootableReaction.Nothing,
-    };
-
-    /// <summary>The reactions that set nothing off in shootable air, only in a shootable block.</summary>
-    public static readonly IReadOnlySet<ShootableReaction> SolidBlockOnlyReactions = new HashSet<ShootableReaction>
-    {
-        ShootableReaction.NothingWhenSolid,
-    };
 }

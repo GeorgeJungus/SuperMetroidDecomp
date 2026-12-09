@@ -44,16 +44,6 @@ public static partial class RoomVisualLayoutFiles
     private static readonly IReadOnlyDictionary<char, BlockMirroring> MirroringByCode =
         MirroringCodes.ToDictionary(code => code.Value, code => code.Key);
 
-    /// <summary>Strict camel-case JSON encoding for the layout documents.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        WriteIndented = true,
-    };
-
     /// <summary>Distinct levels selected by retail room states and their row strides.</summary>
     public static IReadOnlyDictionary<RoomLevelId, int> RetailLevels { get; } = BuildRetailLevels();
 

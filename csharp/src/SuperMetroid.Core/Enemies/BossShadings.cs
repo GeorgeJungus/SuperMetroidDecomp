@@ -19,9 +19,6 @@ internal sealed partial class BossShadings
     /// <summary>The colour effects attached so far, by layer.</summary>
     private readonly Dictionary<BossShadingLayer, IGameplayShadingSource> attached = [];
 
-    /// <summary>Shows <paramref name="source"/> as <paramref name="layer"/>'s colour effects from now on.</summary>
-    internal void Show(BossShadingLayer layer, IGameplayShadingSource source) => attached[layer] = Ensure.NotNull(source);
-
     /// <summary>The attached colour effects, in the order they are laid over each other.</summary>
     internal IEnumerable<IGameplayShadingSource> InOrder
     {

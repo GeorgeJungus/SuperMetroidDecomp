@@ -342,9 +342,6 @@ internal static partial class CrocomireBodyAnimations
         [A.SkeletonFlowingDownRiver] = Animation<CrocomireBodySegment>.Looping([Segments.Whole(P.SkeletonFlowingDownRiver)]),
     };
 
-    /// <summary>The animation <paramref name="animation"/> names.</summary>
-    internal static Animation<CrocomireBodySegment> StartingWith(CrocomireBodyAnimation animation) => StartingAt[animation];
-
     /// <summary>
     /// Shows <paramref name="frame"/> for good (#1627): the body rests on it until its owner starts another animation. A shot
     /// that adds to or resets the body's frame timer only moves the update the rest is reached again, which plays nothing.

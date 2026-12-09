@@ -53,15 +53,6 @@ internal static partial class SamusAnimationDelayDefinitions
         new(SamusAnimationSegmentName.Cycle, [3], new SamusAnimationRepeat(SamusAnimationSegmentName.Cycle)),
     ];
 
-    /// <summary>Samus's energy below which the standing and crouching breathing continues into its low-energy breathing.</summary>
-    internal const int LowEnergyBreathingBelow = 30;
-
-    /// <summary>The updates each grapple swing picture shows for once the swing sets it from the rope's angle.</summary>
-    internal const int GrappleSwingPictureHold = 15;
-
-    /// <summary>The updates the neutral jump's rising picture is held for again each time it would end while Samus still rises.</summary>
-    internal const int NeutralJumpRiseExtension = 4;
-
     /// <summary>The extra updates each animation picture of Samus is held for under water without the Gravity Suit.</summary>
     internal const int WaterAnimationDelay = 3;
 
