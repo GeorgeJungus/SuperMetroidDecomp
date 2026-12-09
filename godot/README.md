@@ -53,6 +53,20 @@ supported ROM.
   that is how it knows the game that started it has gone. Run it in an ordinary terminal, with nothing redirected
   into it.
 
+### Running with another assets folder
+
+To try assets kept elsewhere (made from another ROM, or with edited pictures) without copying them over
+`godot/assets`, start the game with `--assets=` and the folder:
+
+```powershell
+Godot_v4.7.2-stable_mono_win64.exe --path godot -- --assets="C:\path\to\other\assets"
+```
+
+From the editor, put `--assets="C:\path\to\other\assets"` in Project Settings, Editor, Run, Main Run Args. An exported
+game takes it as it is: `SuperMetroidRebirth.exe --assets="C:\path\to\other\assets"`, and makes nothing into that
+folder. The capture scene (`game/tests/fx_shots.tscn`) reads the same folder when given it. A folder that is not there
+stops the game at start with an error naming it.
+
 ### Making the assets again
 
 The assets are made by the extractor as the checkout has it. After pulling a change to the extractor (anything

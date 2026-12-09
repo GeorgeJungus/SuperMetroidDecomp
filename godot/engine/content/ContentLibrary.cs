@@ -5,10 +5,46 @@ namespace Engine.Content;
 /// <summary>
 /// Loads the game's assets: art, sound, room layouts and data files, each named by its path within the assets tree.
 /// It is the one place that turns such a path into a file, and the one place that knows where the assets tree is:
-/// the project's own assets folder while developing, the installed folder in an exported game.
+/// the project's own assets folder while developing, the installed folder in an exported game, or the folder the
+/// command line names after <see cref="FolderArgument"/> in place of either.
 /// </summary>
 public sealed class ContentLibrary
 {
+    /// <summary>
+    /// The argument that has the running program read its assets from another folder, the folder after it, in place of
+    /// the project's or the installed one: assets made from another ROM, or edited, are tried without being copied
+    /// over those. An exported game makes nothing into a folder named so; it reads it as it is.
+    /// </summary>
+    public const string FolderArgument = "--assets=";
+
+    /// <summary>
+    /// The folder <paramref name="arguments"/> ask the assets to be read from, after <see cref="FolderArgument"/>, as
+    /// an absolute path; null when none asks.
+    /// </summary>
+    /// <exception cref="ArgumentException">The argument names no folder.</exception>
+    /// <exception cref="DirectoryNotFoundException">There is no folder where it names.</exception>
+    public static string? AskedFolder(IEnumerable<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        string? asked = arguments.FirstOrDefault(argument => argument.StartsWith(FolderArgument, StringComparison.Ordinal));
+        if (asked is null)
+            return null;
+        string folder = asked[FolderArgument.Length..];
+        if (folder.Length == 0)
+            throw new ArgumentException($"\"{asked}\" names no folder to read the assets from.");
+        folder = Path.GetFullPath(folder);
+        return Directory.Exists(folder) ? folder : throw new DirectoryNotFoundException($"There is no assets folder at {folder}, as \"{asked}\" asks.");
+    }
+
+    /// <summary>
+    /// The folder the running program's command line names for its assets (<see cref="FolderArgument"/>), or null. An
+    /// exported game takes arguments it does not know of among its own; one started from the editor, after "--".
+    /// </summary>
+    private static readonly Lazy<string?> CommandLineFolder = new(() => AskedFolder([.. OS.GetCmdlineArgs(), .. OS.GetCmdlineUserArgs()]));
+
+    /// <summary>Whether the running program's command line names the folder its assets are read from (<see cref="FolderArgument"/>).</summary>
+    public static bool IsFolderAsked => CommandLineFolder.Value is not null;
+
     /// <summary>
     /// The folder an exported game's assets are installed in. They are made from the player's own ROM and never
     /// ship with the game, so they lie outside it, in a folder named "assets": beside the game's executable, or on
@@ -159,15 +195,19 @@ public sealed class ContentLibrary
         return graphics == _graphics ? this : new ContentLibrary(this, graphics);
     }
 
-    /// <summary>The library for the running program: the project's assets folder, or the installed one when exported.</summary>
-    public static ContentLibrary ForProject()
-    {
+    /// <summary>
+    /// The running program's assets folder: the one its command line names (<see cref="FolderArgument"/>), or else the
+    /// project's assets folder, or the installed one when exported.
+    /// </summary>
+    public static string ProjectFolder =>
 #if TOOLS
-        return new ContentLibrary(ProjectSettings.GlobalizePath("res://assets"));
+        CommandLineFolder.Value ?? ProjectSettings.GlobalizePath("res://assets");
 #else
-        return new ContentLibrary(InstalledFolder);
+        CommandLineFolder.Value ?? InstalledFolder;
 #endif
-    }
+
+    /// <summary>The library for the running program, reading <see cref="ProjectFolder"/>.</summary>
+    public static ContentLibrary ForProject() => new(ProjectFolder);
 
     /// <summary>Whether the assets tree holds a file at <paramref name="path"/>.</summary>
     public bool Has(string path) => IsPresent(Resolve(path));

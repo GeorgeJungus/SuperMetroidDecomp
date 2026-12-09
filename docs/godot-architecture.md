@@ -411,7 +411,11 @@ placed from the `ShownView` and fills the display, not the standard screen.
   with `--prepare` (and the file in `--source=`), as RecompLauncher's setup step runs it, the exported game makes its
   assets without a window, printing the launcher's lines, and ends (`Engine.Core.AssetsPreparation`, #4672); a
   maker given a file it cannot make them from says so (`Engine.Content.WrongSourceException`), and the file is not
-  kept.
+  kept. Started with `--assets=<folder>` (after `--` from the editor or Godot's command line), the game, the editor
+  build and the capture scenes read their assets from that folder in place of the project's or the installed one
+  (`ContentLibrary.FolderArgument`, `ContentLibrary.ProjectFolder`), so assets made from another ROM, or edited, are
+  tried without being copied over those; an exported game makes nothing into a folder named so, and a folder that is
+  not there fails the start.
 - The player's own files (saves, options, filter presets, the tester's assists) are kept in one folder, named in
   one place (`Engine.Core.PlayerFiles`): Godot's user folder, or the data folder RecompLauncher names in
   `RECOMPLAUNCHER_DATA` when it starts the game, so that the launcher moves, backs up and uninstalls the game with

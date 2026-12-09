@@ -171,8 +171,8 @@ public partial class FxShots : Node
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(nint window);
 
-    /// <summary>The assets the checkout it runs in extracted, beside its scenes: each checkout shows its own.</summary>
-    private static readonly string Assets = ProjectSettings.GlobalizePath("res://assets");
+    /// <summary>The assets the checkout it runs in extracted, beside its scenes, so each checkout shows its own; or the folder "--assets=" names.</summary>
+    private static readonly string Assets = ContentLibrary.ProjectFolder;
     // Where the shots go: "--out=<folder>" after "--" on the command line, or the looks folder.
     private static string Out = @"C:/Users/Service Account/Videos/ticket-shots/looks";
 

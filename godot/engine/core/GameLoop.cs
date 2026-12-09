@@ -107,7 +107,8 @@ public partial class GameLoop : Node
                 return;
             }
 
-            if (assets.IsNeeded)
+            // Assets read from a folder the command line names are read as they are: nothing is made into it.
+            if (!ContentLibrary.IsFolderAsked && assets.IsNeeded)
             {
                 AddChild(AssetsSetup.Of(assets, () => Begin(definition)));
                 return;
