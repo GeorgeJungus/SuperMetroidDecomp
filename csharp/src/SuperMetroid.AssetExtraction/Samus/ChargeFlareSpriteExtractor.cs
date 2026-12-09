@@ -8,10 +8,7 @@ public static partial class ChargeFlareSpriteExtractor
 {
     /// <summary>The charge-flare compositions, decoded from the cartridge's spritemaps.</summary>
     /// <param name="bus">Supported-cartridge address space containing the charge-flare spritemaps.</param>
-    internal static ChargeFlareSprites Decode(ISnesAddressSpace bus) => ChargeFlareSprites.Compile(Document(bus));
+    internal static ChargeFlareSprites Decode(ISnesAddressSpace bus) =>
+        new(ProjectileSpriteExtractor.Frames(bus, ChargeFlareSpriteDefinitions.All, ProjectileSpriteLocations.Flares()));
 
-    /// <summary>The cataloged native charge-flare spritemap parts.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the charge-flare spritemaps.</param>
-    internal static ProjectileSpriteDocument Document(ISnesAddressSpace bus) =>
-        ProjectileSpriteExtractor.Frames(bus, ChargeFlareSpriteDefinitions.All, ProjectileSpriteLocations.Flares());
 }

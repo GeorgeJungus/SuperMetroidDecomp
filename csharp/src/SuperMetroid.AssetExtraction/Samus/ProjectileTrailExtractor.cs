@@ -1,6 +1,7 @@
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -11,27 +12,21 @@ public static partial class ProjectileTrailExtractor
     /// <param name="bus">Cartridge-import-capable address space supplying each native frame's visual operand.</param>
     /// <returns>New UTF-8 JSON bytes containing named tile-column and tile-row references, palette indices, priorities, and flips.</returns>
     /// <remarks>Frame duration, position, movement, and trail-spawning mechanics remain compiled rather than becoming editable visual fields.</remarks>
-    internal static ProjectileTrailDocument Document(ISnesAddressSpace bus)
+    internal static InstalledProjectileTrails Decode(ISnesAddressSpace bus)
     {
-        var frames = new Dictionary<string, ProjectileTrailAppearance>();
+        var frames = new Dictionary<SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame, SpritePart>();
         for (int index = 0; index < ProjectileTrailVisualDefinitions.RecordCount; index++)
         {
             var a = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus,
                 SamusSourceDefinitions.MovementBank.Value | (ProjectileTrailSources.Records[index].Key + 2)));
-            var appearance = new ProjectileTrailAppearance
-            {
-                TileColumn = a.TileNumber % ProjectileSpriteDefinitions.TileColumns,
-                TileRow = a.TileNumber / ProjectileSpriteDefinitions.TileColumns,
-                Palette = a.PaletteIndex, Depth = a.Depth, FlipX = a.FlipHorizontally, FlipY = a.FlipVertically,
-            };
-            // Every record of one frame shows that frame's one appearance (#2348), which the document holds once.
-            string name = SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrameKeys.Installed.Of(ProjectileTrailSources.Records[index].Value);
-            if (!frames.TryAdd(name, appearance) && frames[name] != appearance)
-                throw new InvalidDataException($"The trail records of frame {name} show different appearances.");
+            SpritePart appearance = SpritePart.Single(a.TileNumber, a.PaletteIndex, a.Depth,
+                (a.FlipHorizontally ? PictureFlip.Horizontal : 0) | (a.FlipVertically ? PictureFlip.Vertical : 0));
+            // Every record of one frame shows that frame's one appearance (#2348).
+            SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame frame = ProjectileTrailSources.Records[index].Value;
+            if (!frames.TryAdd(frame, appearance) && frames[frame] != appearance)
+                throw new InvalidDataException($"The trail records of frame {frame} show different appearances.");
         }
-        return new() { Version = ProjectileTrailVisualDefinitions.Version, Frames = frames };
+        return new(frames);
     }
 
-    /// <summary>Every trail frame's appearance, decoded from the cartridge.</summary>
-    internal static InstalledProjectileTrails Decode(ISnesAddressSpace bus) => InstalledProjectileTrails.Compile(Document(bus));
 }

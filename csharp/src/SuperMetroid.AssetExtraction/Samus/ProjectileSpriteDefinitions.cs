@@ -6,11 +6,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>The Samus projectile compositions timed projectile records draw, by family.</summary>
 public static partial class ProjectileSpriteDefinitions
 {
-    /// <summary>
-    /// Supported projectile-composition JSON schema revision, four, naming every composition by family and pose (#1762), each
-    /// pose for the stage it shows, with a composition the cartridge stores again byte for byte held once (#2295).
-    /// </summary>
-    public const int Version = 4;
     /// <summary>Maximum sprite parts allowed in one authored composition, 128, matching the screen's sprite capacity rather than an animation-frame count.</summary>
     public const int MaximumParts = 128;
     /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>

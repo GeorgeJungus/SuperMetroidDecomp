@@ -84,7 +84,7 @@ internal sealed partial class DecodedCartridge
         _endingObjects = new(() => Frontend.Ending.EndingArtworkDecoder.Objects(Cartridge));
         _endingFloors = new(() => Frontend.Ending.EndingArtworkDecoder.Floors(Cartridge));
         _maps = new(() => Frontend.Map.MapPresentationDecoder.Decode(Cartridge));
-        _projectiles = new(() => Samus.ProjectilePresentationFiles.Decode(Cartridge));
+        _projectiles = new(() => Samus.ProjectileArtworkDecoder.Decode(Cartridge));
         _samusBody = new(() => Samus.SamusBodyArtworkFiles.Decode(Cartridge));
         _roomLayouts = new(() => Rooms.RoomVisualLayoutFiles.Decode(Cartridge));
         _roomTerrain = new(() => Rooms.RoomLevelStreamFiles.Decode(Cartridge));
