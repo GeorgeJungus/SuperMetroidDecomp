@@ -285,9 +285,7 @@ reproducing a reported bug.
   without a milestone is an error to correct.
 - Minor versions (`0.x.0`) are planned release bands; read each milestone's description
   for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
-- `v1.0.0` is the game written new in Godot (umbrella #1393). `v1.1.0` collects low-hanging
-  enhancements on top of the port, widescreen support (#1394) among them; more complex
-  enhancements go to later `1.x` versions.
+- `v1.0.0` is the game written new in Godot (umbrella #1393).
 
 ## Issue-fix workflow
 
