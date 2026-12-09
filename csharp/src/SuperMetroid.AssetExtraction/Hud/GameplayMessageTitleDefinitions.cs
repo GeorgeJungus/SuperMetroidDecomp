@@ -7,8 +7,6 @@ namespace SuperMetroid.AssetExtraction.Hud;
 /// <summary>Schema and cartridge glyph identities for editable one-row gameplay messages.</summary>
 public static partial class GameplayMessageTitleDefinitions
 {
-    /// <summary>Supported gameplay-message title document schema revision.</summary>
-    public const int Version = 2;
     /// <summary>Native tile character index of A; B through Z follow contiguously.</summary>
     public const int FirstLetterTile = 224;
     /// <summary>The tile that draws each punctuation character a title spells: a space, a hyphen, a period and a question mark.</summary>

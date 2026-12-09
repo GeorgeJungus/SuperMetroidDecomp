@@ -5,15 +5,21 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Menus;
+using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Decodes the reserve tanks' sprites and anchors.</summary>
 public static partial class PauseReserveTankExtractor
 {
-    /// <summary>Validates the native reserve fill-to-shape bindings, resolves tank anchors and palette, and serializes every referenced sprite frame.</summary>
-    /// <param name="bus">Supported-cartridge address space containing reserve mappings, positions, palette attributes, and spritemaps.</param>
-    internal static PauseReserveTankDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The strip's six places (one above each record's row) and its ten pictures' compositions, checking the cartridge
+    /// binds each fill level to its picture.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A fill level's binding is not the cartridge's.</exception>
+    internal static PauseReserveTankSourcePresentation Decode(ISnesAddressSpace bus)
     {
         for (int index = 0; index < PauseMenuSourceDefinitions.ReserveTankPartialFillCount; index++)
             if (RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveTankPartialFills + index * 2) != PauseReserveTankVisualWords.Ordinals.Word(PartialMap(index)))
@@ -22,10 +28,10 @@ public static partial class PauseReserveTankExtractor
         int y = unchecked((ushort)(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveTankYPosition) - 1));
         for (int index = 0; index < anchors.Length; index++)
             anchors[index] = new(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveTankXPositions + index * 2), checked((ushort)y));
-        var frames = new Dictionary<string, SpriteVisualPart[]>();
-        foreach (var definition in PauseReserveTankParts.Frames()) frames.Add(definition.Name, MenuSpriteExtractor.Read(bus, PauseReserveTankVisualWords.Ordinals.Word(definition.Id)));
-        return new() { Version = PauseReserveTankFormat.Version,
-            Palette = PauseReserveTankFormat.Palette, Anchors = anchors, Frames = frames };
+        var frames = new Dictionary<PauseReserveTankVisual, SpriteComposition>();
+        foreach (var definition in PauseReserveTankParts.Frames())
+            frames.Add(definition.Id, MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, PauseReserveTankVisualWords.Ordinals.Word(definition.Id)), definition.Name));
+        return new(anchors, frames, PauseReserveTankFormat.Palette);
     }
 
     /// <summary>Maps each of eight fill-step indices to $20..$27; both tables agree.</summary>

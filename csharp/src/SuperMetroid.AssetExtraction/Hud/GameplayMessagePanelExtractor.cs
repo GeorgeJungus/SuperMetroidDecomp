@@ -10,15 +10,16 @@ namespace SuperMetroid.AssetExtraction.Hud;
 /// <summary>Decodes the gameplay messages' large panels.</summary>
 public static partial class GameplayMessagePanelExtractor
 {
-    /// <summary>Imports the seven large item-instruction panels with their raw templates, decoded titles, and shared border.</summary>
-    /// <param name="bus">Non-null cartridge address space supplying message definitions and the four-row panel tilemaps.</param>
-    /// <remarks>Checks native shoot/run button-patching identities and panel lengths; current controller bindings and button replacement remain runtime behavior.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A panel has an unexpected binding, draw routine, size, glyph, or title palette, or fails schema validation.</exception>
-    internal static GameplayMessagePanelDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The seven large item-instruction panels, each its tiles, its title's text, colour set and column, and their shared
+    /// border, checking the cartridge patches the shoot and run buttons as the definitions give.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A panel's binding, routine, size, glyph or title is not as the definitions give.</exception>
+    internal static GameplayMessagePanelPresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var panels = new Dictionary<string, GameplayMessagePanel>(StringComparer.Ordinal);
+        var panels = new Dictionary<GameplayMessageId, GameplayMessagePanel>();
         foreach (GameplayMessageId id in GameplayMessagePanelDefinitions.MessageIds)
         {
             int definition = HudSourceDefinitions.Messages.DefinitionTable +
@@ -63,7 +64,7 @@ public static partial class GameplayMessagePanelExtractor
                 return GameplayMessageTitlePresentation.DecodeGlyph(cell);
             }).ToArray());
             int leadingSpaces = paddedTitle.Length - paddedTitle.TrimStart().Length;
-            panels.Add(GameplayMessageIdKeys.Installed.Of(id), new()
+            panels.Add(id, new()
             {
                 Title = paddedTitle.Trim(),
                 Palette = palette,
@@ -76,11 +77,6 @@ public static partial class GameplayMessagePanelExtractor
         for (int column = 0; column < border.Length; column++)
             border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.LargeBorder + column * sizeof(ushort))));
 
-        return new()
-        {
-            Version = GameplayMessagePanelDefinitions.Version,
-            Border = border,
-            Panels = panels,
-        };
+        return GameplayMessagePanelPresentation.Create(border, panels);
     }
 }

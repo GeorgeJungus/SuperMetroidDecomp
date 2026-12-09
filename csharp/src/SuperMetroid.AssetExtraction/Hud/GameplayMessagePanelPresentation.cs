@@ -17,7 +17,7 @@ public sealed partial class GameplayMessagePanelPresentation
     /// <summary>Thirty-two tiles copied above and below each panel's content.</summary>
     private readonly BackgroundTile[] border;
 
-    /// <summary>Retains compiled panel tiles and a digest of the exact source JSON document.</summary>
+    /// <summary>Retains the panels and the border.</summary>
     private GameplayMessagePanelPresentation(
         Dictionary<GameplayMessageId, CompiledPanel> panels,
         BackgroundTile[] border)
@@ -59,36 +59,19 @@ public sealed partial class GameplayMessagePanelPresentation
         return result;
     }
 
-    /// <summary>Validates all seven large-panel definitions and retains independently owned border/template tiles and title data for later tilemap construction.</summary>
-    /// <param name="document">The document.</param>
-    /// <returns>An immutable panel presentation that does not retain the document's mutable dictionary or tile-cell arrays.</returns>
-    /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, its version, message set or dimensions are wrong, or a title, palette, column or outer title-row tile violates the schema.</exception>
-    internal static GameplayMessagePanelPresentation Compile(GameplayMessagePanelDocument document)
+    /// <summary>Builds the panels from each large message's tiles and title, and the border both outer rows copy.</summary>
+    /// <param name="border">The border's 32 tiles.</param>
+    /// <param name="panels">Each large message's panel.</param>
+    /// <exception cref="InvalidDataException">The border is not 32 tiles, or a panel's title, colour set, column or outer title-row tile is invalid.</exception>
+    internal static GameplayMessagePanelPresentation Create(BackgroundTile[] border, IReadOnlyDictionary<GameplayMessageId, GameplayMessagePanel> panels)
     {
-        Ensure.NotNull(document);
-        if (document.Version != GameplayMessagePanelDefinitions.Version ||
-            document.Border is null ||
-            document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
-            document.Panels is null)
-        {
-            throw new InvalidDataException(
-                $"Gameplay-message panels require version {GameplayMessagePanelDefinitions.Version}, one 32-cell border and every named large panel.");
-        }
-
-        string[] expected = GameplayMessagePanelDefinitions.MessageIds
-            .SelectToArray(static id => GameplayMessageIdKeys.Installed.Of(id));
-        if (document.Panels.Count != expected.Length ||
-            expected.Any(name => !document.Panels.ContainsKey(name)))
-        {
-            throw new InvalidDataException(
-                "Gameplay-message panel JSON must contain the exact supported message-name set.");
-        }
+        if (border.Length != GameplayMessageTilemapDefinitions.TilemapWidth)
+            throw new InvalidDataException("Gameplay-message panels require one 32-cell border.");
 
         var compiled = new Dictionary<GameplayMessageId, CompiledPanel>();
         foreach (GameplayMessageId id in GameplayMessagePanelDefinitions.MessageIds)
         {
-            GameplayMessagePanel value = document.Panels[GameplayMessageIdKeys.Installed.Of(id)]
-                ?? throw new InvalidDataException($"Gameplay-message panel {id} is null.");
+            GameplayMessagePanel value = panels[id];
             if (string.IsNullOrEmpty(value.Title) ||
                 value.Title.Length > GameplayMessagePanelDefinitions.VisibleColumns ||
                 value.Title.Any(static character =>
@@ -120,7 +103,7 @@ public sealed partial class GameplayMessagePanelPresentation
             compiled.Add(id, new(value.Title, value.Palette, value.Column, [.. value.Template]));
         }
 
-        return new(compiled, [.. document.Border]);
+        return new(compiled, border);
     }
 
     /// <summary>Immutable title, palette, placement, and owned tiles for one large instruction panel.</summary>

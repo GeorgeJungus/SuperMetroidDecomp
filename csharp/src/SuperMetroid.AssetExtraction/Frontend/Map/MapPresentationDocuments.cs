@@ -55,21 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The pause selectors' artwork.</summary>
-    internal required PauseSelectorDocument PauseSelectors { get; init; }
-
-    /// <summary>The pause selectors' layout, the game's part of their artwork.</summary>
-    internal required PauseSelectorLayoutDocument PauseSelectorLayout { get; init; }
-
-    /// <summary>The reserve tanks' artwork.</summary>
-    internal required PauseReserveTankDocument PauseReserveTanks { get; init; }
-
-    /// <summary>The reserve tanks' layout, the game's part of their artwork.</summary>
-    internal required PauseReserveTankLayoutDocument PauseReserveTankLayout { get; init; }
-
-    /// <summary>The escape timer's layout.</summary>
-    internal required EscapeTimerPresentationDocument EscapeTimer { get; init; }
-
     /// <summary>The gameplay HUD's cells.</summary>
     internal required GameplayHudPresentationDocument GameplayHud { get; init; }
 
@@ -90,15 +75,6 @@ internal sealed partial record MapPresentationDocuments
 
     /// <summary>The file-select screen's layout and artwork.</summary>
     internal required FileSelectExtraction FileSelect { get; init; }
-
-    /// <summary>The gameplay messages' titles.</summary>
-    internal required GameplayMessageTitleDocument MessageTitles { get; init; }
-
-    /// <summary>The gameplay messages' panels.</summary>
-    internal required GameplayMessagePanelDocument MessagePanels { get; init; }
-
-    /// <summary>The gameplay messages' notices.</summary>
-    internal required GameplayMessageNoticeDocument MessageNotices { get; init; }
 
     /// <summary>The escape warnings' typewriter programs.</summary>
     internal required EscapeTypewriterDocument EscapeTypewriter { get; init; }
@@ -139,8 +115,6 @@ internal sealed partial record MapPresentationDocuments
         MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
         MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
         TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
-        PauseSelectorDocument pauseSelectors = PauseSelectorExtractor.Document(bus);
-        PauseReserveTankDocument pauseReserveTanks = PauseReserveTankExtractor.Document(bus);
         GameplayHudPresentationDocument gameplayHud = GameplayHudPresentationExtractor.Document(bus);
         GameOverPresentationDocument gameOver = GameOverPresentationExtractor.Document(bus);
         GameOptionsPresentationDocument gameOptions = GameOptionsPresentationExtractor.Document(bus);
@@ -153,11 +127,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            PauseSelectors = pauseSelectors,
-            PauseSelectorLayout = PauseSelectorLayoutFile.Document(pauseSelectors),
-            PauseReserveTanks = pauseReserveTanks,
-            PauseReserveTankLayout = PauseReserveTankLayoutFile.Document(pauseReserveTanks),
-            EscapeTimer = EscapeTimerPresentationExtractor.Document(),
             GameplayHud = gameplayHud,
             GameplayHudLayout = GameplayHudLayoutFile.Document(GameplayHudPresentationFile.Compile(gameplayHud)),
             GameOver = gameOver,
@@ -165,9 +134,6 @@ internal sealed partial record MapPresentationDocuments
             GameOptions = gameOptions,
             GameOptionsLayout = GameOptionsLayoutFile.Document(gameOptions),
             FileSelect = FileSelectPresentationExtractor.Extract(bus),
-            MessageTitles = GameplayMessageTitleExtractor.Document(bus),
-            MessagePanels = GameplayMessagePanelExtractor.Document(bus),
-            MessageNotices = GameplayMessageNoticeExtractor.Document(bus),
             EscapeTypewriter = EscapeTypewriterExtractor.Document(bus),
             IntroNarration = IntroNarrationExtractor.Document(bus),
             EndingText = endingText,
