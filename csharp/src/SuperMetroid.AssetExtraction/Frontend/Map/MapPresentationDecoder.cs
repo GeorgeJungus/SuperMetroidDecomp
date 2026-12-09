@@ -36,22 +36,37 @@ using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
+using SuperMetroid.AssetExtraction.Fx.Artwork;
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// Decodes the map and menu presentation the import composes sheets and pictures from, straight from the cartridge: the
-/// screens' content, as the game reads it from the installation, with the characters, the colours and the documents only
-/// the import reads.
+/// Decodes the map and menu presentation the sheets and pictures are composed from, straight from the cartridge: the
+/// screens' content the game is given, with the characters, the colours and the source pictures only the extractor reads.
 /// </summary>
 internal static partial class MapPresentationDecoder
 {
-    /// <summary>Compiles <paramref name="documents"/>, with the character pages read from <paramref name="bus"/>.</summary>
-    /// <exception cref="InvalidDataException">A document or page does not decode.</exception>
-    internal static ImportAreaMapPresentation Decode(MapPresentationDocuments documents, ISnesAddressSpace bus)
+    /// <summary>Decodes the map and menu presentation from <paramref name="bus"/>.</summary>
+    /// <exception cref="InvalidDataException">The cartridge does not hold the presentation as expected.</exception>
+    internal static ImportAreaMapPresentation Decode(ISnesAddressSpace bus)
     {
-        Ensure.NotNull(documents);
         Ensure.NotNull(bus);
+        MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
+        MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
+        TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
+        SceneColours scene = SceneColourExtractor.Decode(titlePalette, staticPalettes);
+        PauseSelectorSourcePresentation pauseSelectors = PauseSelectorExtractor.Decode(bus);
+        PauseReserveTankSourcePresentation pauseReserveTanks = PauseReserveTankExtractor.Decode(bus);
+        GameplayHudArtwork gameplayHud = GameplayHudPresentationExtractor.Decode(bus);
+        GameOverSourcePresentation gameOver = GameOverPresentationExtractor.Decode(bus);
+        GameOptionsSourcePresentation gameOptions = GameOptionsPresentationExtractor.Decode(bus);
+        FileSelectSourcePresentation fileSelect = FileSelectPresentationExtractor.Decode(bus);
+        EndingTextParts endingText = EndingTextExtractor.Decode(bus);
         var characters = new ImportPresentationCharacters(
             new MapCharacterArtwork(
                 new MapTileCharacters(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Artwork.MapCharacters, MapTileAtlasFormat.ByteCount)),
@@ -73,8 +88,8 @@ internal static partial class MapPresentationDecoder
                 SamusChargeColorExtractor.Decode(bus).ToColours(),
                 SamusHyperBeamColorExtractor.Decode(bus).ToColours(),
                 CrystalFlashColorExtractor.Decode(bus)),
-            documents.TitlePalette,
-            documents.StaticPalettes,
+            titlePalette,
+            staticPalettes,
             CeresRidleyColorExtractor.Decode(bus),
             CeresRidleyMode7ColorExtractor.Decode(bus),
             MotherBrainHealthPaletteExtractor.Decode(bus),
@@ -82,9 +97,9 @@ internal static partial class MapPresentationDecoder
             RoomFxPaletteBlendExtractor.Decode(bus),
             RoomPaletteFxPresentationExtractor.Decode(bus),
             MotherBrainRainbowPaletteExtractor.Decode(bus),
-            documents.HighlightColours);
+            highlightColours);
         var imported = new ImportPresentationDocuments(
-            FileSelectPresentationExtractor.Decode(bus),
+            fileSelect,
             new PauseScreenArtwork(
                 PauseBackdropExtractor.Decode(bus),
                 PauseWireframeExtractor.Decode(bus),
@@ -96,44 +111,33 @@ internal static partial class MapPresentationDecoder
                 GameplayMessageTitleExtractor.Decode(bus),
                 GameplayMessagePanelExtractor.Decode(bus),
                 GameplayMessageNoticeExtractor.Decode(bus)),
-            GameplayHudPresentationExtractor.Decode(bus),
+            gameplayHud,
             MapScreenExtractor.Decode(bus),
             new ImportMenuDocuments(
-                PauseSelectorExtractor.Decode(bus),
-                PauseReserveTankExtractor.Decode(bus),
-                GameOverPresentationExtractor.Decode(bus),
-                GameOptionsPresentationExtractor.Decode(bus),
-                EndingTextExtractor.Decode(bus).Panels),
+                pauseSelectors,
+                pauseReserveTanks,
+                gameOver,
+                gameOptions,
+                endingText.Panels),
             CreditsPresentationExtractor.Decode(bus));
-        return new ImportAreaMapPresentation(Screens(documents, bus), characters, colours, imported);
-    }
-
-    /// <summary>The screens' content the game reads, compiled from the documents the installation holds.</summary>
-    internal static ScreenContent Screens(MapPresentationDocuments documents, ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(documents);
-        var areas = new Dictionary<AreaId, IAreaMapView>();
-        foreach (AreaId area in AreaIds.All)
-            areas.Add(area, AreaMapPresentationFile.Stock(AreaMapPresentationFile.Cells(documents.Areas[area]), area,
-                documents.StationCells[area].ToHashSet()));
-        SceneColours scene = documents.SceneColours;
-        return new ScreenContent
+        var screens = new ScreenContent
         {
-            Maps = new AreaMapPresentation(areas, documents.HighlightColours.Timing,
+            Maps = new AreaMapPresentation(AreaIds.All.ToDictionary(area => area, area => (IAreaMapView)AreaMapExtractor.Decode(bus, area)),
+                highlightColours.Timing,
                 WorldMapLabelExtractor.Decode(bus), MapStationLayoutExtractor.Decode(bus),
                 MapLandmarkExtractor.Decode(bus), MapSaveMarkerExtractor.Decode(bus),
                 MapArrowExtractor.Decode(bus)),
             Backdrops = scene.Menus,
-            PauseSelectors = PauseSelectorExtractor.Decode(bus).Presentation,
-            PauseReserveTanks = PauseReserveTankExtractor.Decode(bus).Presentation,
+            PauseSelectors = pauseSelectors.Presentation,
+            PauseReserveTanks = pauseReserveTanks.Presentation,
             EscapeTimer = EscapeTimerPresentationExtractor.Layout(),
-            GameplayHud = GameplayHudPresentationExtractor.Decode(bus).Presentation,
-            GameOver = GameOverPresentationExtractor.Decode(bus).Presentation,
-            GameOptions = GameOptionsPresentationExtractor.Decode(bus).Presentation,
-            FileSelect = FileSelectPresentationExtractor.Decode(bus).Presentation,
+            GameplayHud = gameplayHud.Presentation,
+            GameOver = gameOver.Presentation,
+            GameOptions = gameOptions.Presentation,
+            FileSelect = fileSelect.Presentation,
             EscapeTypewriter = EscapeTypewriterExtractor.Decode(bus),
             IntroNarration = IntroNarrationExtractor.Decode(bus),
-            EndingText = EndingTextExtractor.Decode(bus).Typewriter,
+            EndingText = endingText.Typewriter,
             TitleBackdrop = scene.TitleBackdrop,
             TitleGradient = TitleGradientExtractor.Decode(bus),
             MotherBrainRainbowBeamColours = MotherBrainBeamColourExtractor.Colours(bus),
@@ -141,6 +145,7 @@ internal static partial class MapPresentationDecoder
             PowerBombGlowColors = PowerBombGlowColorExtractor.Decode(bus),
             CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayExtractor.Decode(bus),
         };
+        return new ImportAreaMapPresentation(screens, characters, colours, imported);
     }
 
     /// <summary>The HUD's 2-bpp characters, in a page the size of the 4-bpp atlases.</summary>

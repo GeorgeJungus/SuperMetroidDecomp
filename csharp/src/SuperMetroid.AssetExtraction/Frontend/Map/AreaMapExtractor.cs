@@ -1,20 +1,25 @@
+using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Core;
 using System.Buffers.Binary;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Core.Map;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Extracts native area map tilemaps and reveal masks before gameplay starts.</summary>
-public static partial class AreaMapImporter
+/// <summary>Reads each area's map and map-station reveal mask from the cartridge.</summary>
+internal static partial class AreaMapExtractor
 {
-    /// <summary>Resolves one area's native tilemap and map-station reveal-mask pointers, copies their bytes, and decodes the split native tilemap layout into row-major cells.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the area pointer tables and map data.</param>
-    /// <param name="area">Defined area whose complete map and reveal mask are imported.</param>
-    /// <returns>Owned native bytes, source addresses, and decoded tile words for the selected area.</returns>
-    public static ImportedAreaMap Load(ISnesAddressSpace bus, AreaId area)
+    /// <summary>
+    /// <paramref name="area"/>'s map: its tilemap, decoded from the cartridge's split layout into row-major cells, under the
+    /// exploration rules of its cells and its map-station reveal mask.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <param name="area">The area.</param>
+    internal static AreaMapPresentationAsset Decode(ISnesAddressSpace bus, AreaId area)
     {
         Ensure.NotNull(bus);
         int areaIndex = AreaNumberCodec.Encode(area);
@@ -29,19 +34,18 @@ public static partial class AreaMapImporter
             bus, tilemapAddress, MapSourceDefinitions.AreaMaps.TilemapBytes);
         byte[] revealBytes = RomDataReader.ReadFixedBank(
             bus, revealAddress, MapSourceDefinitions.AreaMaps.StationRevealMaskBytes);
-        var tilemap = new MapTileWord[AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles];
+        var cells = new MapCell[AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles];
         for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
         {
             for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
             {
                 int nativeWordIndex = AreaMapPages.GetTilemapWordIndex(new(checked((ushort)x), checked((ushort)y)));
-                tilemap[y * AreaMapSize.WidthInMapTiles + x] = new MapTileWord(
+                cells[y * AreaMapSize.WidthInMapTiles + x] = MapCellCharacters.Decode(new MapTileWord(
                     BinaryPrimitives.ReadUInt16LittleEndian(
-                        tilemapBytes.AsSpan(nativeWordIndex * sizeof(ushort), sizeof(ushort))));
+                        tilemapBytes.AsSpan(nativeWordIndex * sizeof(ushort), sizeof(ushort)))));
             }
         }
 
-        return new ImportedAreaMap(
-            area, tilemapAddress, revealAddress, tilemapBytes, revealBytes, tilemap);
+        return new AreaMapPresentationAsset(cells, new CartridgeAreaMap(area, cells, revealBytes));
     }
 }

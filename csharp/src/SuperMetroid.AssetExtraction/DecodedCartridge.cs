@@ -40,8 +40,6 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<Frontend.Ending.EndingFloorCharacters> _endingFloors;
 
-    private readonly Lazy<Frontend.Map.MapPresentationDocuments> _mapDocuments;
-
     private readonly Lazy<Frontend.Map.ImportAreaMapPresentation> _maps;
 
     private readonly Lazy<Samus.ImportProjectileArtwork> _projectiles;
@@ -85,8 +83,7 @@ internal sealed partial class DecodedCartridge
         _intro = new(() => Frontend.Intro.IntroArtworkDecoder.Decode(Cartridge));
         _endingObjects = new(() => Frontend.Ending.EndingArtworkDecoder.Objects(Cartridge));
         _endingFloors = new(() => Frontend.Ending.EndingArtworkDecoder.Floors(Cartridge));
-        _mapDocuments = new(() => Frontend.Map.MapPresentationDocuments.Decode(Cartridge));
-        _maps = new(() => Frontend.Map.MapPresentationDecoder.Decode(MapDocuments, Cartridge));
+        _maps = new(() => Frontend.Map.MapPresentationDecoder.Decode(Cartridge));
         _projectiles = new(() => Samus.ProjectilePresentationFiles.Decode(Cartridge));
         _samusBody = new(() => Samus.SamusBodyArtworkFiles.Decode(Cartridge));
         _roomLayouts = new(() => Rooms.RoomVisualLayoutFiles.Decode(Cartridge));
@@ -134,9 +131,6 @@ internal sealed partial class DecodedCartridge
     internal Frontend.Ending.Artwork.ImportEndingObjectArtwork EndingObjects => _endingObjects.Value;
 
     internal Frontend.Ending.EndingFloorCharacters EndingFloors => _endingFloors.Value;
-
-    /// <summary>The map and menu presentation's documents, which the installation's are written from.</summary>
-    internal Frontend.Map.MapPresentationDocuments MapDocuments => _mapDocuments.Value;
 
     /// <summary>The map and menu presentation, which the screens', menus' and HUD's sheets are composed from.</summary>
     internal Frontend.Map.ImportAreaMapPresentation Maps => _maps.Value;
