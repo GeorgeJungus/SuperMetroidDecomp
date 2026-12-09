@@ -20,9 +20,6 @@ public sealed partial class SamusPreviousPositionCorrections
     /// <summary>The previous whole-pixel Y a correction wrote this update, or null when none did.</summary>
     private int? _y;
 
-    /// <summary>How far the feet alignments since the last written height have moved the previous height.</summary>
-    private int _feetShift;
-
     /// <summary>
     /// Writes Samus's previous whole Y, as a pose's collision correction or facing forward's lift does; the record's
     /// fraction of a pixel is kept, and the write discards any earlier feet alignment this update.
@@ -30,6 +27,5 @@ public sealed partial class SamusPreviousPositionCorrections
     internal void WriteY(int y)
     {
         _y = y;
-        _feetShift = 0;
     }
 }

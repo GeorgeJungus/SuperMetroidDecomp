@@ -11,7 +11,6 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// </summary>
 public sealed partial class KraidBackgroundArtwork
 {
-
     /// <summary>Immutable head tilemaps keyed by the head pose each shows.</summary>
     private readonly Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas> heads;
 

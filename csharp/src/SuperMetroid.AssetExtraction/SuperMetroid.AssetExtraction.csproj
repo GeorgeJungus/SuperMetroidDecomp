@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The extractor's shared library: what the classic game's installation (SuperMetroid.AssetExtraction.Classic) and the
-       Godot game's assets (SuperMetroid.AssetExtraction.Rebirth) both decode from the cartridge. -->
+  <!-- The extractor's library: what the Godot game's assets (SuperMetroid.AssetExtraction.Rebirth) decode from the
+       cartridge. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <!-- The Godot game's Android build makes its assets on the device, with the extractor beside it in the app.

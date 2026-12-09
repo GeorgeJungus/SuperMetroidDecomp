@@ -8,8 +8,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// <summary>Reads and writes the installed map-arrow document.</summary>
 public static partial class MapArrowFile
 {
-
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MapArrowPresentation Compile(MapArrowDocument document)
     {
         Ensure.NotNull(document);

@@ -6,7 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 /// <summary>Reads and writes the installed layout of the Zebes reveal's actors.</summary>
 public static partial class CeresRevealActorLayoutFile
 {
-
     /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static CeresRevealActorPlacements Compile(CeresRevealActorLayoutDocument document)

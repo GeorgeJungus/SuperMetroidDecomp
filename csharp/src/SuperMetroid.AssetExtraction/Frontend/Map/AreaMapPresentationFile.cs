@@ -13,7 +13,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// </summary>
 public static partial class AreaMapPresentationFile
 {
-
     /// <summary>The cells <paramref name="map"/> shows, in row-major order.</summary>
     internal static MapCell[] Cells(IAreaMapView map)
     {

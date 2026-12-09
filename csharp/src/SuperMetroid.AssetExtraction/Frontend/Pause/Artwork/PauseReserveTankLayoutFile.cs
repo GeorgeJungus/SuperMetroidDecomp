@@ -20,7 +20,7 @@ public static partial class PauseReserveTankLayoutFile
         return new PauseReserveTankLayoutDocument { Version = Version, Anchors = document.Anchors };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static PauseReserveTankPresentation Compile(PauseReserveTankLayoutDocument document)
     {
         Ensure.NotNull(document);

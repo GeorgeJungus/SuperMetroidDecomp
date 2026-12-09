@@ -1,8 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
-/// One operation of the resident SPC sound-effect language (#2548): decoded once from a channel program's bytes and
-/// written into the classic game's installed audio manifest by its key (<c>AudioSoundOperationKeys</c>).
+/// One operation of the resident SPC sound-effect language (#2548): decoded once from a channel program's bytes.
 /// </summary>
 public enum AudioSoundOperation
 {

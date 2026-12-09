@@ -83,8 +83,7 @@ internal sealed partial class EngineAudio
 
     /// <summary>
     /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
-    /// own rate (<see cref="Rate"/>): the installed clips are at the S-DSP's rate the classic game's sound
-    /// clock is built on, while the Godot game plays its files through a mixer tied to no clock. The clips are rendered
+    /// own rate (<see cref="Rate"/>), not the S-DSP's: the Godot game plays its files through a mixer tied to no clock. The clips are rendered
     /// from the audio data of the ROM, decoded again for them, which reads nothing else.
     /// </summary>
     /// <param name="tree">The tree they are written into.</param>
@@ -161,7 +160,7 @@ internal sealed partial class EngineAudio
         _ => throw new InvalidDataException($"The sound {sound} is of a shape this does not know."),
     };
 
-    /// <summary>Begins encoding every layer of every version of <paramref name="effect"/> that is written (<see cref="Write(AudioClipManifest, EngineSoundEncodings)"/>).</summary>
+    /// <summary>Begins encoding every layer of every version of <paramref name="effect"/> that is written (<see cref="Write(AudioClipManifest, EngineSoundEncodings, IReadOnlyList{SongParts})"/>).</summary>
     private static void BeginLayers(EngineSoundEncodings encodings, InstalledSoundEffectClip effect)
     {
         // A request that only stops sounds has its own file of nothing.

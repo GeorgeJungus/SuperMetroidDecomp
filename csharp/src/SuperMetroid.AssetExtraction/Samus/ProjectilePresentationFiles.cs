@@ -13,7 +13,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 public static partial class ProjectilePresentationFiles
 {
-
     /// <summary>
     /// The projectile presentation decoded from the cartridge: the documents the installation holds, compiled, with the
     /// beam, trail and grapple characters, the beam colours, the Hyper Beam's colour cycle and the compositions.

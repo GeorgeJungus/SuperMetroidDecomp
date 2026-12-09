@@ -10,8 +10,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <summary>
 /// Writes pre-coloured artwork: 8-bit RGBA PNG images, non-interlaced. A pixel with zero alpha is transparent. Maps of
 /// one value a pixel (a picture's map of regions) are 8-bit greyscale. The codec owns the file's byte-wide filter bytes,
-/// channel samples and chunk checksums; the classic game's installation reads its files back
-/// (<c>RgbaPngClassicExtensions</c>).
+/// channel samples and chunk checksums.
 /// </summary>
 public static partial class RgbaPng
 {

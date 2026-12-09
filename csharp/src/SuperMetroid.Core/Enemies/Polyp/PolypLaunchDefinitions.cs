@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.Enemies.Polyp;
 /// </summary>
 internal static partial class PolypLaunchDefinitions
 {
-
     /// <summary>
     /// The cooldown a launch's draw chooses, in updates, the last the one the Polyp rearms on (#2281, #2510): the eight rolls
     /// of its random number take seventeen updates and eight longer for each roll in turn.

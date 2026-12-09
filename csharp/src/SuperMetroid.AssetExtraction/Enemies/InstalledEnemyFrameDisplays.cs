@@ -10,9 +10,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// Every enemy frame's display binding (#1603, #1638): for each frame an enemy shows, the frame displayed for it, among the
 /// ordinary frames (<see cref="EnemySpritemapDefinitions"/>) and the extended frames
 /// (<see cref="EnemyExtendedFrameDefinitions"/>). What gameplay reads to draw every enemy frame and the names of the frames
-/// each enemy's sheet holds follow from the bindings and the frame definitions alone: no composition is read, so the game
-/// reads them from the installed display bindings (<see cref="EnemyFrameDisplayFiles"/>) while the import's compositions
-/// stay import data.
+/// each enemy's sheet holds follow from the bindings and the frame definitions alone: no composition is read.
 /// </summary>
 internal sealed partial class InstalledEnemyFrameDisplays
 {

@@ -135,7 +135,7 @@ internal static partial class VariaMapRebirthExtensions
         /// #4522). Across the wall between two cells, where the wall leaves its gap for the way through, the door is a bar
         /// of its colour as long as the gap and as deep as the wall and a pixel into each room, closed off at each end by a
         /// pixel of the wall's white as deep. Each cell's wall is a pixel deep, so each cell holds a half
-        /// <see cref="DoorHalfDeep"/> pixels deep and <see cref="DoorHalfLong"/> long, its corner <see cref="DoorHalfStart"/>
+        /// <c>DoorHalfDeep</c> pixels deep and <c>DoorHalfLong</c> long, its corner <c>DoorHalfStart</c>
         /// pixels along the wall: upright in a side wall, lying in a floor or a ceiling.
         /// </summary>
         internal static RgbaPixel[] DoorHalf(RgbaPixel colour, bool inSideWall)

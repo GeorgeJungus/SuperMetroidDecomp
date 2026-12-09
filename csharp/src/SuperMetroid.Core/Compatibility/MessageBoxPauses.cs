@@ -42,7 +42,6 @@ namespace SuperMetroid.Core.Compatibility;
 /// </remarks>
 public sealed partial class MessageBoxPauses
 {
-
     /// <summary>The updates between the accepted gunship save's closed box and the start of its saving sound's wait.</summary>
     public const int UpdatesBeforeGunshipSavingWait = 1;
 

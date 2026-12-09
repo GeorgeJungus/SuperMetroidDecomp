@@ -8,7 +8,6 @@ namespace SuperMetroid.Core.Bosses.Ridley.Artwork;
 /// </summary>
 internal static partial class RidleySupplementalVisualDefinitions
 {
-
     /// <summary>The wings fully raised, where the downstroke starts.</summary>
     internal static RidleyWingPose WingsRaised { get; } = new(EnemyFrameId.RidleyWingFacingLeftRaised, EnemyFrameId.RidleyWingFacingRightRaised);
 

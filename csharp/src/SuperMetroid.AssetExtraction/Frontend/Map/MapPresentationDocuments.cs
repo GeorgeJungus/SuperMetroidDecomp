@@ -30,10 +30,8 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The map and menu presentation decoded from the cartridge as documents: those the game binds, which the Classic
-/// installation writes (<see cref="MapGameFiles"/>), and those only the import composes sheets and pictures from. Both the
-/// installation and the import's presentation (<see cref="MapPresentationDecoder"/>) are made from these, so neither reads
-/// the other's output.
+/// The map and menu presentation decoded from the cartridge as documents, which the presentation
+/// (<see cref="MapPresentationDecoder"/>) is made from.
 /// </summary>
 internal sealed partial record MapPresentationDocuments
 {

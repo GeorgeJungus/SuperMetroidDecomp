@@ -52,7 +52,7 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static CeresRidleyGetawayBoostDelays Compile(CeresRidleyGetawayBoostDelayDocument document)
     {
         Ensure.NotNull(document);

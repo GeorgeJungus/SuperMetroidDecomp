@@ -15,13 +15,6 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed partial record PictureShading
 {
-    /// <summary>
-    /// Each colour key's colour under this shading, by blend and picture, worked out once for each picture it colours with
-    /// each blend: derived from the shading, the picture and the backend's blend, not game state, and made again when absent.
-    /// </summary>
-    [NonSerialized]
-    private ConditionalWeakTable<IColourBlend, ConditionalWeakTable<SpriteImage, FrozenDictionary<ColourKey, RgbColor>>>? coloured;
-
     /// <summary>Keeps a draw's shades and effects.</summary>
     /// <param name="shades">The installed shades laid over the standard colours, in order; a later one wins where they overlap.</param>
     /// <param name="effects">The colour effects applied after the shades, in order.</param>

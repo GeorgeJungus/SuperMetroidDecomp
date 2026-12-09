@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>The initialization settings of each Wrecked Ship room state, named for their rooms.</summary>
 public static partial class WreckedShipRoomStateDefinitions
 {
-
     /// <summary>The Bowling Alley room's default state.</summary>
     public static RoomStateSettings BowlingAlleyDefault { get; } =
         new("BowlingAlleyDefault", RoomLevelDefinitions.BowlingAlley, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.BowlingAlleyDefault, RoomEnemyPopulationDefinitions.BowlingAlleyDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BowlingAlley, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BowlingAlleyDefault, null, RoomSetupBehavior.None);

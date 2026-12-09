@@ -28,7 +28,7 @@ public static partial class MapHighlightTimingFile
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MapHighlightCycle Compile(MapHighlightTimingDocument document)
     {
         Ensure.NotNull(document);

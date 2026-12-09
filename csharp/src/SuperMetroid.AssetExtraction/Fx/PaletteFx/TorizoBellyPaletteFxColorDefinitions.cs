@@ -8,7 +8,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class TorizoBellyPaletteFxColorDefinitions
 {
-
     /// <summary>Three BGR555 colors are presentation-owned by each timed record.</summary>
     internal const int ColorsPerFrame = 3;
 

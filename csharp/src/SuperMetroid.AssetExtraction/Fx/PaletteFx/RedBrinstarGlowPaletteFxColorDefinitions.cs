@@ -5,7 +5,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// <summary>The records of Red Brinstar's background glow and the colours each writes, for the import.</summary>
 public static partial class RedBrinstarGlowPaletteFxColorDefinitions
 {
-
     /// <summary>Eight BGR555 colors are presentation-owned by each timed record.</summary>
     internal const int ColorsPerFrame = 8;
 

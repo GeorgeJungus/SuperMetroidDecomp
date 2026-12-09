@@ -7,7 +7,6 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// </summary>
 internal readonly partial record struct SpcMusicCutKey
 {
-
     /// <summary>A setting holding <paramref name="stored"/>, the driver's wrapped value.</summary>
     private SpcMusicCutKey(int stored) => DriverByte = stored;
 

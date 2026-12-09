@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// The installed Samus overread file (#1474): what each of Samus's glitch reads yields, decoded from the player's
 /// cartridge and keyed by the game situation that reaches it, never by a cartridge place.
 /// </summary>
-/// <param name="Version">The schema revision, <see cref="SamusOverreadFormat.Version"/>.</param>
+/// <param name="Version">The schema revision.</param>
 /// <param name="AnimationCueValueSteps">
 /// For every animation, by its name, the step it reads at each frame of its program that lands on a value one of its cues
 /// carries rather than on a step of its own, by the frame's name in the animation: its segment's name and the frame
@@ -32,7 +32,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </param>
 /// <param name="SpaceTimeOverwrites">
 /// What SpaceTime's palette copy overwrites in progression, by program name, then by step position, then by the shot
-/// place's name (<see cref="SamusOverreadFormat.ShotPlaceName"/>); null where the copy stops before progression.
+/// place's name; null where the copy stops before progression.
 /// </param>
 /// <param name="ChainsawFuseLandings">Where the Chainsaw fuse moves each animation position, by program name, then by step position.</param>
 /// <param name="PostureAdmissions">Whether the posture-transition admission admits weapons, by the name of each pose outside its table.</param>

@@ -65,7 +65,7 @@ public static partial class SceneColourFiles
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static SceneColours Compile(SceneColourDocument document)
     {
         Ensure.NotNull(document);

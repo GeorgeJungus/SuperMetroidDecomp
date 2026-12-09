@@ -30,7 +30,4 @@ public readonly partial struct KraidEyeGlow
 {
     /// <summary>The eyes Kraid has.</summary>
     public const int Eyes = 3;
-
-    /// <summary>Each eye's levels now, one per eye.</summary>
-    private readonly ImmutableArray<FadeLevelColour> shown;
 }

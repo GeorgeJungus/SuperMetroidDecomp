@@ -6,8 +6,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// The documents of every room object's pictured frames, decoded from the cartridge once, each under the installation
-/// directory its family is kept in: the classic installation writes each one there, the room objects' catalogs compile
-/// from them, and the Rebirth game's assets read their cells.
+/// directory its family is kept in: the room objects' catalogs compile from them, and the
+/// Rebirth game's assets read their cells.
 /// </summary>
 internal sealed partial class RoomObjectFrameDocuments
 {

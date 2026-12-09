@@ -24,7 +24,7 @@ public static partial class GameOverLayoutFile
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static GameOverPresentation Compile(GameOverPlacementDocument document)
     {
         Ensure.NotNull(document);

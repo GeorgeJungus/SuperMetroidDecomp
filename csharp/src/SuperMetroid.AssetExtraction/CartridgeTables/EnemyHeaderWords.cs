@@ -12,7 +12,6 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 /// </summary>
 internal static partial class EnemyHeaderWords
 {
-
     /// <summary>The bank-$A0 pointer of each enemy definition's 64-byte header.</summary>
     internal static readonly NativeWordIdentities<EnemyDefinitionId> Headers = new(new Dictionary<EnemyDefinitionId, ushort>
     {

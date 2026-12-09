@@ -21,7 +21,7 @@ public static partial class TitleGradientFile
     /// </summary>
     public const int Version = 5;
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static TitleGradientPresentation Compile(TitleGradientDocument document)
     {
         Ensure.NotNull(document);

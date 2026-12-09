@@ -15,7 +15,6 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// <param name="command">The request byte.</param>
 internal sealed partial class SoundEffectObserver(SpcAudioClipRenderer renderer, SoundEffectLibrary soundLibrary, int command) : ISpcDriverObserver
 {
-
     /// <summary>Most channels any library allocates (library 1).</summary>
     private const int MaximumChannels = 4;
 

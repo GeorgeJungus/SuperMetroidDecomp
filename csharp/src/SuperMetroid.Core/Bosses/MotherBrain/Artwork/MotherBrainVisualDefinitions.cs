@@ -7,7 +7,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 /// </summary>
 internal static partial class MotherBrainVisualDefinitions
 {
-
     /// <summary>
     /// Every brain frame her head animations show (#2210): the whole and the dark head at each mouth stage, and the corpse.
     /// </summary>

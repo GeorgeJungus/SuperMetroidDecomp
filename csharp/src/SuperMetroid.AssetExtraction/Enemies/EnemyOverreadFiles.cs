@@ -12,7 +12,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public static partial class EnemyOverreadFiles
 {
-
     /// <summary>Builds every service, requiring an answer for every situation each one covers.</summary>
     /// <exception cref="InvalidDataException">The document is incomplete or out of range.</exception>
     internal static EnemyOverreadServices Build(EnemyOverreadDocument document)

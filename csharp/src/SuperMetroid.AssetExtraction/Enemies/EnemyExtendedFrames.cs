@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyExtendedFrames
 {
-
     /// <summary>
     /// The components of the installed frame <paramref name="frame"/> draws, or null when it is not installed (#2560). The empty
     /// frame draws nothing, so it has no components and needs no stored frame.

@@ -9,8 +9,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// <summary>Reads and writes the installed world-map label anchors.</summary>
 public static partial class WorldMapLabelFile
 {
-
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static WorldMapLabelPositions Compile(WorldMapLabelDocument document)
     {
         Ensure.NotNull(document);

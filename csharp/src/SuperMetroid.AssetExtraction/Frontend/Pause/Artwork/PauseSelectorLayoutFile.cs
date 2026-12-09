@@ -25,7 +25,7 @@ public static partial class PauseSelectorLayoutFile
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static PauseSelectorPresentation Compile(PauseSelectorLayoutDocument document)
     {
         Ensure.NotNull(document);

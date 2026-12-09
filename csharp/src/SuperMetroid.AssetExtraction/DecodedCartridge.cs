@@ -6,8 +6,7 @@ namespace SuperMetroid.AssetExtraction;
 
 /// <summary>
 /// What the cartridge holds, decoded: each part when first asked for, once, on whichever thread asks first, and kept. The
-/// classic game's installation and the Rebirth game's assets are each made from these parts, and what composes their
-/// sheets reads the parts themselves: nothing decoded is written out to be read back.
+/// Rebirth game's assets are made from these parts, and what composes their sheets reads the parts themselves: nothing decoded is written out to be read back.
 /// </summary>
 internal sealed partial class DecodedCartridge
 {

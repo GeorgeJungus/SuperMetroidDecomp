@@ -40,7 +40,7 @@ public static partial class GameplayHudLayoutFile
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static GameplayHudPresentation Compile(GameplayHudLayoutDocument document)
     {
         Ensure.NotNull(document);

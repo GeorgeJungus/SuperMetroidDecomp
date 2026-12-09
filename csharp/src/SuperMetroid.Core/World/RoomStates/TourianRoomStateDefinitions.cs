@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>The initialization settings of each Tourian room state, named for their rooms.</summary>
 public static partial class TourianRoomStateDefinitions
 {
-
     /// <summary>The Tourian First room's state.</summary>
     public static RoomStateSettings TourianFirst { get; } =
         new("TourianFirst", RoomLevelDefinitions.TourianFirst, RoomGraphicsSet.Tourian, new RoomMusic(MusicDataSet.Tourian, RoomMusicTrack.Plays(MusicTrack.Tourian)), SuperMetroid.Core.Fx.RoomFxDefinitions.TourianFirst, RoomEnemyPopulationDefinitions.TourianFirst, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.TourianFirst, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.TourianFirst, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.TourianMechanicalRoom, RoomSetupBehavior.SetCollectedMap);

@@ -17,7 +17,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// </summary>
 internal static partial class IntroNarrationPictureSheetComposer
 {
-
     /// <summary>Each letter the narration types: its alphabet without the space, which types none.</summary>
     internal static IEnumerable<char> Letters => IntroNarrationGlyphs.Alphabet.Where(static letter => letter != ' ');
 

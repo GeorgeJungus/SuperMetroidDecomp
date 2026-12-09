@@ -11,7 +11,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// </remarks>
 public static partial class ZebesExplosionWhiteoutPaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes one live BGR555 color.</summary>
     internal const int ColorsPerFrame = 1;
 

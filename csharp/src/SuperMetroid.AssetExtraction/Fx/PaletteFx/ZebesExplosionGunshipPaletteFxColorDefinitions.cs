@@ -5,7 +5,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// <summary>The records of the gunship emerging from the Zebes explosion and the colours each writes, for the import.</summary>
 public static partial class ZebesExplosionGunshipPaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes sixteen live colours.</summary>
     internal const int ColorsPerFrame = 16;
 

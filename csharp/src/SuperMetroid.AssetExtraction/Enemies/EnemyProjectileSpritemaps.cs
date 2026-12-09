@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 internal static partial class EnemyProjectileSpritemaps
 {
 
-
     /// <summary>Gets ordered compiled OAM parts by bank-$8D spritemap identity; the native $8000 zero-entry map returns no parts, while an uninstalled nonblank identity is rejected.</summary>
     internal static ReadOnlyMemory<SpritePart> Get(EnemyProjectileSpritemapCatalog catalog, EnemyProjectileFrameId frame) =>
         catalog.selection.Frames.TryGetValue(frame, out SpritePart[]? parts)

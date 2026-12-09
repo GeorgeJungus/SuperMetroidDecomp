@@ -11,7 +11,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public sealed partial class EnemyProjectileSpritemapCatalog
 {
-
     /// <summary>The installed compositions and timed program frames.</summary>
     internal readonly EnemyProjectileSpritemapSelection selection;
 

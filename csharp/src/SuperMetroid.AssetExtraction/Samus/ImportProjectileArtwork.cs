@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The projectile presentation decoded from the cartridge (#1636): what the Classic installation holds of it, with the beam,
+/// The projectile presentation decoded from the cartridge (#1636): with the beam,
 /// trail and grapple characters, the beam colours (#1637), the Hyper Beam's colour cycle (#1693) and the compositions
 /// (#1638), which the projectile, grapple and Samus sheets are composed and pre-coloured from and the Rebirth assets read.
 /// </summary>

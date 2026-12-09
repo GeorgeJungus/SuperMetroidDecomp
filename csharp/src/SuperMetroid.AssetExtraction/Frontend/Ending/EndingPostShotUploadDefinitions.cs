@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 /// </summary>
 internal static partial class EndingPostShotUploadDefinitions
 {
-
     /// <summary>The bytes into the ending font's characters the subtitle's characters start at.</summary>
     public const int SubtitleFontOffset = 0x1000;
 

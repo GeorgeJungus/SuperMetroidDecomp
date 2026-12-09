@@ -20,7 +20,6 @@ namespace OggVorbisEncoder.Setup.Templates.Residue;
 
 internal static partial class Residue44
 {
-
     internal static readonly IStaticCodeBook C_HuffmanBookNegOneShort = new CN1.ChapterNeg1Short();
     internal static readonly IStaticCodeBook C_HuffmanBookNegOneShortManaged = new MCN1.ManagedChapterNeg1Short();
     internal static readonly IStaticCodeBook C_HuffmanBookNegOneLong = new CN1.ChapterNeg1Long();

@@ -5,7 +5,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 /// <summary>Installed editable pages for legs, Baby, attack restoration, and the exploded door.</summary>
 public sealed partial class MotherBrainSpecialSpriteArtworkCatalog
 {
-
     /// <summary>The four installed sheets, by the sheet each is.</summary>
     private readonly Dictionary<MotherBrainSpriteSheet, RoomCharacterAtlas> sheets;
 

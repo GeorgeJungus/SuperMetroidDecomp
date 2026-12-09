@@ -14,7 +14,6 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// </summary>
 public sealed partial class ManagedSpcPlayer
 {
-
     /// <summary>Zeroes the driver work regions the native reset clears.</summary>
     private void ClearDriverWorkRegions()
     {

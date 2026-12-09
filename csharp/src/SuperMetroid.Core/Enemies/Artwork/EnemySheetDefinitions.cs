@@ -7,7 +7,6 @@ namespace SuperMetroid.Core.Enemies.Artwork;
 /// </summary>
 public static partial class EnemySheetDefinitions
 {
-
     /// <summary>The spawned-object sheet frame showing a frame an encounter draws itself (#1392).</summary>
     public static string EncounterFrameName(EnemyFrameId frame) => $"Encounter.{EnemyFrameSheetKeys.Of(frame)}";
 

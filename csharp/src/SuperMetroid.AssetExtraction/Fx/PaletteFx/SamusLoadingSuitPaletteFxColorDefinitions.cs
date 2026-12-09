@@ -5,7 +5,6 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 /// <summary>The three suits' loading records and the colours each writes, for the import.</summary>
 public static partial class SamusLoadingSuitPaletteFxColorDefinitions
 {
-
     /// <summary>Each record writes sixteen live colours.</summary>
     internal const int ColorsPerFrame = 16;
 

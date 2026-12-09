@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.Torizo;
 /// </summary>
 public sealed partial class TorizoSwapArtwork
 {
-
     /// <summary>Validated selected character transfers, by the tile page each holds.</summary>
     internal readonly Dictionary<TorizoTilePage, RoomCharacterAtlas> pages;
 

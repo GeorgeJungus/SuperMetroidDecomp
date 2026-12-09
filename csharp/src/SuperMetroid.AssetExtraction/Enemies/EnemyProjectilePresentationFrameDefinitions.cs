@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyProjectilePresentationFrameDefinitions
 {
-
     /// <summary>
     /// The program frames the first program-frame artwork schema published
     /// (schema version 3): every Mother

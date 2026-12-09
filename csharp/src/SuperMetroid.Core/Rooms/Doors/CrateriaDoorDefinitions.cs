@@ -3,7 +3,6 @@ namespace SuperMetroid.Core.Rooms.Doors;
 /// <summary>The Crateria rooms' doors, each named for the room it leads from and the room it leads to.</summary>
 public static partial class CrateriaDoorDefinitions
 {
-
     /// <summary>The door into the Landing Site room that the landing cutscene uses.</summary>
     public static DoorDefinition LandingSiteLandingCutscene { get; } = new("LandingSiteLandingCutscene", RoomDefinitions.LandingSite, new(DoorDirection.Up, DoorClosingBehavior.None), null, new(4, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 

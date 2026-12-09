@@ -6,7 +6,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>The initialization settings of each Norfair room state, named for their rooms.</summary>
 public static partial class NorfairRoomStateDefinitions
 {
-
     /// <summary>The Ice Beam Acid room's state.</summary>
     public static RoomStateSettings IceBeamAcid { get; } =
         new("IceBeamAcid", RoomLevelDefinitions.IceBeamAcid, RoomGraphicsSet.HeatedNorfair, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.IceBeamAcid, RoomEnemyPopulationDefinitions.IceBeamAcid, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.IceBeamAcid, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.NorfairSmallPatternBrownPurpleBright, RoomSetupBehavior.None);

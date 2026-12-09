@@ -6,7 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 /// <summary>Reads and writes the installed rear-view Ceres approach actor layout.</summary>
 public static partial class CeresFlightActorLayoutFile
 {
-
     /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static CeresFlightActorPlacements Compile(CeresFlightActorLayoutDocument document)

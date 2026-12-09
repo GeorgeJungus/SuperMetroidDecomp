@@ -6,7 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 /// <summary>Reads and writes the installed layout of the persistent actors behind Ceres's explosion.</summary>
 public static partial class CeresDestructionActorLayoutFile
 {
-
     /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static CeresDestructionActorPlacements Compile(CeresDestructionActorLayoutDocument document)

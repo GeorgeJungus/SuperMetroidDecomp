@@ -26,7 +26,7 @@ public static partial class MotherBrainBeamColourFile
         };
     }
 
-    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    /// <summary>Compiles a parsed document.</summary>
     internal static MotherBrainRainbowBeamColours Compile(MotherBrainBeamColourDocument document)
     {
         Ensure.NotNull(document);

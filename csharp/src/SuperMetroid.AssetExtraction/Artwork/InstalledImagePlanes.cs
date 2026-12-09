@@ -13,7 +13,6 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <param name="Size">The image's width and height.</param>
 internal readonly partial record struct InstalledImagePlanes(SpriteImagePixels Planes, Extent16<ImagePixels> Size)
 {
-
     /// <summary>Whether every pixel of <paramref name="rectangle"/> of this image is clear black, whatever its maps hold.</summary>
     internal bool ShowsNoPixel(FrameRectangle rectangle) => AllDefault(Planes.Pixels, rectangle);
 

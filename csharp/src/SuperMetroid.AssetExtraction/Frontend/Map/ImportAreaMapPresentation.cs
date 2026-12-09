@@ -24,8 +24,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// <summary>
 /// The map presentation as the import reads it (#1544, #1636, #1638, #1693): the game's presentation with the characters,
 /// the documents whose entries are the original's packed tile placements and the staff credits, from the component's import
-/// data, and the colours only the import pre-colours sheets and pictures from. The game reads none of them; its own read of
-/// the map presentation (<see cref="MapPresentationFiles.Load"/>) reads no import data.
+/// data, and the colours only the import pre-colours sheets and pictures from.
 /// </summary>
 public sealed partial class ImportAreaMapPresentation
 {
@@ -75,6 +74,7 @@ public sealed partial class ImportAreaMapPresentation
     /// <summary>The screens' content the game reads, which the sheets are named and placed by.</summary>
     public ScreenContent Game { get; }
 
+    /// <summary>The staff credits.</summary>
     public CreditsPresentation StaffCredits { get; }
 
     /// <summary>
