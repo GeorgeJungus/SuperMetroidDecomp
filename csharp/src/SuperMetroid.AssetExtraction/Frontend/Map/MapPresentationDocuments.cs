@@ -55,18 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The opening narration.</summary>
-    internal required IntroNarrationDocument IntroNarration { get; init; }
-
-    /// <summary>The ending's text.</summary>
-    internal required EndingTextDocument EndingText { get; init; }
-
-    /// <summary>The ending's typewriter text, the game's part of its text.</summary>
-    internal required EndingTypewriterDocument EndingTypewriter { get; init; }
-
-    /// <summary>The staff credits.</summary>
-    internal required CreditsPresentationDocument Credits { get; init; }
-
     /// <summary>Decodes every document from the cartridge.</summary>
     /// <exception cref="InvalidDataException">The cartridge does not hold the presentation as expected.</exception>
     internal static MapPresentationDocuments Decode(ISnesAddressSpace bus)
@@ -85,7 +73,6 @@ internal sealed partial record MapPresentationDocuments
         MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
         MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
         TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
-        EndingTextDocument endingText = EndingTextExtractor.Document(bus);
         return new MapPresentationDocuments
         {
             Areas = areas,
@@ -94,10 +81,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            IntroNarration = IntroNarrationExtractor.Document(bus),
-            EndingText = endingText,
-            EndingTypewriter = EndingTextPresentation.TypewriterDocument(endingText),
-            Credits = CreditsPresentationExtractor.Document(bus),
         };
     }
 }

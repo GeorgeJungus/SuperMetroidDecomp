@@ -4,17 +4,17 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
-/// <summary>Editable, bounded post-credit labels with cinematic behavior kept in code.</summary>
+/// <summary>The ending's post-credit panels: the result credits, the copyright and the Japanese subtitle.</summary>
 public sealed partial class EndingTextPresentation
 {
-    /// <summary>The installed result panel's tiles, with the installed producer label written in.</summary>
+    /// <summary>The result panel's tiles, with the producer label written in.</summary>
     private readonly BackgroundTile[] resultPanel;
-    /// <summary>Compiled large-font copyright tiles returned by the panel builder.</summary>
+    /// <summary>The copyright panel's large-font tiles.</summary>
     private readonly BackgroundTile[] copyrightPanel;
-    /// <summary>The installed Japanese subtitle's tiles.</summary>
+    /// <summary>The Japanese subtitle's tiles.</summary>
     private readonly BackgroundTile[] japaneseSubtitle;
 
-    /// <summary>Retains the installed panels.</summary>
+    /// <summary>Retains the panels.</summary>
     private EndingTextPresentation(
         BackgroundTile[] resultPanel,
         BackgroundTile[] copyrightPanel,
@@ -24,23 +24,23 @@ public sealed partial class EndingTextPresentation
         this.copyrightPanel = copyrightPanel;
         this.japaneseSubtitle = [.. japaneseSubtitle];
     }
-    /// <summary>Builds fresh 9-by-32 row-major tiles for the result credits: the installed panel of native panel $8C:DC9B with the installed producer label.</summary>
+    /// <summary>Builds fresh 9-by-32 row-major tiles for the result credits: native panel $8C:DC9B with its producer label.</summary>
     public BackgroundTile[] BuildResultPanel() => resultPanel.ToArray();
     /// <summary>Returns fresh 2-by-32 row-major tiles containing the configured large year and company labels in the layout of native panel $8C:DEDB.</summary>
     public BackgroundTile[] BuildCopyrightPanel() => copyrightPanel.ToArray();
-    /// <summary>Gets the installed 2-by-32 Japanese subtitle tiles corresponding to $8C:DF5B.</summary>
+    /// <summary>Gets the 2-by-32 Japanese subtitle tiles of $8C:DF5B.</summary>
     public SubtitleSequence JapaneseSubtitle => new(this);
 
-    /// <summary>The installed subtitle cells.</summary>
+    /// <summary>The subtitle cells.</summary>
     public readonly partial struct SubtitleSequence : IReadOnlyList<BackgroundTile>
     {
-        /// <summary>Presentation whose installed subtitle supplies this view.</summary>
+        /// <summary>Presentation whose subtitle supplies this view.</summary>
         private readonly EndingTextPresentation owner;
         /// <summary>Creates a read-only view of the presentation's resolved Japanese subtitle cells.</summary>
         internal SubtitleSequence(EndingTextPresentation owner) => this.owner = owner;
         /// <summary>Number of row-major subtitle tiles: two rows of 32 cells.</summary>
         public int Count => EndingTextLayoutDefinitions.SubtitleCellCount;
-        /// <summary>Gets the installed tile at a zero-based row-major index from 0 through 63.</summary>
+        /// <summary>Gets the tile at a zero-based row-major index from 0 through 63.</summary>
         public BackgroundTile this[int index] => (uint)index < (uint)Count
             ? owner.japaneseSubtitle[index]
             : throw new ArgumentOutOfRangeException(nameof(index));
@@ -53,28 +53,10 @@ public sealed partial class EndingTextPresentation
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    /// <summary>The installed typewriter text's revision (#1638).</summary>
-    public const int TypewriterVersion = 1;
-
-    /// <summary>The installed typewriter text: the part of the ending's text document the game binds.</summary>
-    /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static EndingTypewriterDocument TypewriterDocument(EndingTextDocument document)
-    {
-        return new EndingTypewriterDocument
-        {
-            Version = TypewriterVersion, PercentageHeading = document.PercentageHeading, PercentageDetail = document.PercentageDetail,
-            FinalMessage = document.FinalMessage,
-        };
-    }
-
-    /// <summary>Compiles a parsed document.</summary>
-    internal static EndingTypewriterText CompileTypewriter(EndingTypewriterDocument document)
-    {
-        Ensure.NotNull(document);
-        if (document.Version != TypewriterVersion)
-            throw new InvalidDataException($"Ending typewriter text requires version {TypewriterVersion}.");
-        return new([.. Percentage(document.PercentageHeading, document.PercentageDetail)], [.. Final(document.FinalMessage)]);
-    }
+    /// <summary>The text the game types: the item percentage's heading and detail, and the final message.</summary>
+    /// <exception cref="InvalidDataException">A label's length or glyphs are invalid.</exception>
+    internal static EndingTypewriterText Typewriter(string heading, string detail, string finalMessage) =>
+        new([.. Percentage(heading, detail)], [.. Final(finalMessage)]);
 
     /// <summary>The item-percentage characters, compiled from the heading and detail labels.</summary>
     /// <exception cref="InvalidDataException">A label's length or glyphs are invalid.</exception>
@@ -89,39 +71,27 @@ public sealed partial class EndingTextPresentation
     private static EndingTextCharacter[] Final(string finalMessage) => Compile(finalMessage, EndingTextDefinitions.FinalMessage, "final message");
 
     /// <summary>
-    /// Validates the ending text document, compiling its bounded panel labels and keeping the result and subtitle tiles,
-    /// without importing cinematic timers or instructions.
+    /// The panels: the result panel's tiles with <paramref name="producedBy"/> written in, the copyright's year and company
+    /// in large glyphs, and the Japanese subtitle's tiles.
     /// </summary>
-    /// <param name="document">The document.</param>
-    /// <returns>A presentation with validated dimensions and glyphs.</returns>
-    /// <exception cref="InvalidDataException">The version, template dimensions, panel label lengths, or supported glyphs are invalid.</exception>
-    internal static EndingTextPresentation Compile(EndingTextDocument document)
+    /// <exception cref="InvalidDataException">A label's length or glyphs are invalid.</exception>
+    internal static EndingTextPresentation Create(BackgroundTile[] resultTemplate, string producedBy, string copyrightYear, string copyrightCompany,
+        BackgroundTile[] japaneseSubtitle)
     {
-        Ensure.NotNull(document);
-        if (document.Version != EndingTextDefinitions.Version ||
-            document.ResultPanel is null ||
-            document.ResultPanel.Template is null ||
-            document.ResultPanel.Template.Length != EndingTextDefinitions.ResultPanelRows * EndingTextDefinitions.TilemapWidth ||
-            document.JapaneseSubtitle is null ||
-            document.JapaneseSubtitle.Length != EndingTextDefinitions.JapaneseSubtitleRows * EndingTextDefinitions.TilemapWidth)
-        {
-            throw new InvalidDataException($"Ending text requires version {EndingTextDefinitions.Version} and exact result/subtitle template dimensions.");
-        }
-
-        BackgroundTile[] result = [.. document.ResultPanel.Template];
+        BackgroundTile[] result = [.. resultTemplate];
         Array.Fill(result, EndingTextDefinitions.ResultBlankTile,
             EndingTextDefinitions.ResultProducedBy.Row * EndingTextDefinitions.TilemapWidth +
                 EndingTextDefinitions.ResultProducedBy.Column,
             EndingTextDefinitions.ResultProducedBy.Width);
-        Apply(result, document.ResultPanel.Text, EndingTextDefinitions.ResultProducedBy,
+        Apply(result, producedBy, EndingTextDefinitions.ResultProducedBy,
             EndingTextDefinitions.ResultPanelRows, "result panel");
         var copyright = Enumerable.Repeat(EndingTextDefinitions.LargeBlankTile,
             EndingTextDefinitions.CopyrightRows * EndingTextDefinitions.TilemapWidth).ToArray();
-        Apply(copyright, document.CopyrightYear, EndingTextDefinitions.CopyrightYear,
+        Apply(copyright, copyrightYear, EndingTextDefinitions.CopyrightYear,
             EndingTextDefinitions.CopyrightRows, "copyright year");
-        Apply(copyright, document.CopyrightCompany, EndingTextDefinitions.CopyrightCompany,
+        Apply(copyright, copyrightCompany, EndingTextDefinitions.CopyrightCompany,
             EndingTextDefinitions.CopyrightRows, "copyright company");
-        return new(result, copyright, document.JapaneseSubtitle);
+        return new(result, copyright, japaneseSubtitle);
     }
 
     /// <summary>Compiles a bounded label into its target tilemap, including the lower row of large glyphs.</summary>

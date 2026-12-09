@@ -6,8 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>The staff credits document's schema and the Font-3 tiles its glyphs are pictured from; the roll's layout in pixels is <see cref="CreditsRollDefinitions"/>.</summary>
 public static partial class CreditsPresentationDefinitions
 {
-    /// <summary>Required schema revision of the editable ordered staff-credit line document.</summary>
-    public const int Version = 1;
     /// <summary>Number of BG tile cells in each compiled credit row; text placement must fit within columns zero through 31.</summary>
     public const int TilemapWidth = 32;
     /// <summary>The pixels of the roll one row of the cartridge's credits row stream covers.</summary>

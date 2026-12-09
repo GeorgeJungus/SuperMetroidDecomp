@@ -103,8 +103,8 @@ internal static partial class MapPresentationDecoder
                 PauseReserveTankExtractor.Decode(bus),
                 GameOverPresentationExtractor.Decode(bus),
                 GameOptionsPresentationExtractor.Decode(bus),
-                EndingTextPresentation.Compile(documents.EndingText)),
-            CreditsPresentation.Compile(documents.Credits));
+                EndingTextExtractor.Decode(bus).Panels),
+            CreditsPresentationExtractor.Decode(bus));
         return new ImportAreaMapPresentation(Screens(documents, bus), characters, colours, imported);
     }
 
@@ -132,8 +132,8 @@ internal static partial class MapPresentationDecoder
             GameOptions = GameOptionsPresentationExtractor.Decode(bus).Presentation,
             FileSelect = FileSelectPresentationExtractor.Decode(bus).Presentation,
             EscapeTypewriter = EscapeTypewriterExtractor.Decode(bus),
-            IntroNarration = IntroNarrationFile.Compile(documents.IntroNarration),
-            EndingText = EndingTextPresentation.CompileTypewriter(documents.EndingTypewriter),
+            IntroNarration = IntroNarrationExtractor.Decode(bus),
+            EndingText = EndingTextExtractor.Decode(bus).Typewriter,
             TitleBackdrop = scene.TitleBackdrop,
             TitleGradient = TitleGradientExtractor.Decode(bus),
             MotherBrainRainbowBeamColours = MotherBrainBeamColourExtractor.Colours(bus),

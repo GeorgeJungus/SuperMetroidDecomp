@@ -10,27 +10,19 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// <summary>Decodes the opening narration's pages.</summary>
 public static partial class IntroNarrationExtractor
 {
-    /// <summary>Decodes all six English opening narration pages from checked bank-$8C character scripts into editable text lines.</summary>
+    /// <summary>The six English opening narration pages, each its lines of text, from their checked bank-$8C character scripts.</summary>
     /// <param name="bus">Cartridge source for the page instruction streams and their single-tile glyph payloads.</param>
-    /// <remarks>Verifies begin/end/delete commands, marker records, character delays of <see cref="IntroNarrationDefinitions.CharacterDelayFrames"/>, contiguous columns, and the final-page caret/hold sequence. Those script mechanics remain compiled rather than becoming editable JSON fields.</remarks>
+    /// <remarks>Verifies begin/end/delete commands, marker records, character delays of <see cref="IntroNarrationDefinitions.CharacterDelayFrames"/>, contiguous columns, and the final-page caret/hold sequence.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A script opcode, marker, timing, glyph payload, coordinate sequence, or bounded termination differs from the supported format.</exception>
-    internal static IntroNarrationDocument Document(ISnesAddressSpace bus)
+    internal static IntroNarrationPresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var pages = new Dictionary<string, IntroNarrationPage>(StringComparer.Ordinal);
-        foreach (IntroNarrationScriptPage source in IntroNarrationScriptSources.Pages)
-            pages.Add(IntroNarrationPageIdKeys.Installed.Of(source.Id), ExtractPage(bus, source));
-
-        return new()
-        {
-            Version = IntroNarrationFile.Version,
-            Pages = pages,
-        };
+        return new(IntroNarrationScriptSources.Pages.ToDictionary(source => source.Id, source => ExtractPage(bus, source)));
     }
 
     /// <summary>Walks one bounded bank-$8C page script and groups consecutive single-tile glyphs by row.</summary>
-    private static IntroNarrationPage ExtractPage(
+    private static IntroNarrationPresentation.NarrationPage ExtractPage(
         ISnesAddressSpace bus,
         IntroNarrationScriptPage page)
     {
@@ -69,14 +61,11 @@ public static partial class IntroNarrationExtractor
                     throw new InvalidDataException(
                         $"Opening-narration {page.Id} ended with unexpected opcode ${word:X4} at $8C:{cursor:X4}.");
                 }
-                return new()
+                return new([.. rows.Select(pair => new IntroNarrationLine
                 {
-                    Lines = rows.Select(pair => new IntroNarrationLine
-                    {
-                        Row = pair.Key,
-                        Text = pair.Value.ToString(),
-                    }).ToArray(),
-                };
+                    Row = pair.Key,
+                    Text = pair.Value.ToString(),
+                })]);
             }
 
             if (word != IntroNarrationDefinitions.CharacterDelayFrames)
