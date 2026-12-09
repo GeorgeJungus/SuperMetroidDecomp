@@ -1,51 +1,19 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
-/// <summary>Exports the cutscene Baby's initial and displayed fade-to-black RGB5 images.</summary>
+/// <summary>Reads the colours of the baby Metroid in Mother Brain's cutscene from the cartridge: its first image and its death fade.</summary>
 public static partial class BabyMetroidCutsceneColorExtractor
 {
-    /// <summary>Reads the initial Baby palette and every authored fade row, rejects colors with the native high bit set, and serializes the versioned RGB5 document.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the compiled cutscene palette tables.</param>
-    /// <returns>UTF-8 JSON bytes for the complete Baby cutscene color catalog.</returns>
-    internal static BabyMetroidCutsceneColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        var fade = new PaletteRgb5[BabyMetroidCutsceneColorDefinitions.FadeFrameCount][];
-        for (int frame = 0; frame < fade.Length; frame++)
-            fade[frame] = Read(MotherBrainSourceDefinitions.BabyMetroid.FadeColors(frame),
-                BabyMetroidCutsceneColorFormat.FadeColorCount);
-        return new BabyMetroidCutsceneColorDocument
-        {
-            Version = BabyMetroidCutsceneColorFormat.Version,
-            Initial = Read(MotherBrainSourceDefinitions.BabyMetroid.InitialColors,
-                BabyMetroidCutsceneColorFormat.InitialColorCount),
-            Fade = fade,
-        };
-
-        PaletteRgb5[] Read(int source, int count)
-        {
-            var colors = new PaletteRgb5[count];
-            for (int color = 0; color < count; color++)
-            {
-                int address = source + color * MotherBrainSourceDefinitions.ColorWordBytes;
-                int native = RomDataReader.ReadWordFixedBank(bus, address);
-                if (!RgbColor.IsColorWord(checked((ushort)native)))
-                    throw new InvalidDataException(
-                        $"Cutscene Baby color ${address:X6} has an unrepresentable high bit.");
-                colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
-            }
-            return colors;
-        }
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static BabyMetroidCutsceneColorCatalog Decode(ISnesAddressSpace bus) => BabyMetroidCutsceneColorFile.Compile(Document(bus));
+    /// <summary>The baby's first fifteen colours and each of its six fade images' fourteen.</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static BabyMetroidCutsceneColorCatalog Decode(ISnesAddressSpace bus) => new(
+        CartridgeColours.Row(bus, MotherBrainSourceDefinitions.BabyMetroid.InitialColors, BabyMetroidCutsceneColorFormat.InitialColorCount, "Cutscene Baby"),
+        [.. Enumerable.Range(0, BabyMetroidCutsceneColorDefinitions.FadeFrameCount).Select(frame => CartridgeColours.Row(bus,
+            MotherBrainSourceDefinitions.BabyMetroid.FadeColors(frame), BabyMetroidCutsceneColorFormat.FadeColorCount, "Cutscene Baby"))]);
 }

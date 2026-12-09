@@ -1,10 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
-/// <summary>Editable visual rows; the reveal's cadence and zero terminator stay in code.</summary>
+/// <summary>The shape of Norfair Ridley's colours.</summary>
 public static partial class NorfairRidleyColorFormat
 {
-    /// <summary>Supported JSON schema revision for the 32-color initial palette and fifteen fourteen-color reveal rows.</summary>
-    public const int Version = 1;
 
     /// <summary>Ridley's initial colours: two complete sixteen-colour sprite palettes.</summary>
     public const int InitialColorCount = 32;

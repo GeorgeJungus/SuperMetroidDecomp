@@ -1,11 +1,9 @@
 using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Installed filename and bounded suit, phase, frame, and palette geometry for selected Samus charge-related body colors.</summary>
+/// <summary>The shape of Samus's charge-related body palettes: suits, phases, frames and colours.</summary>
 public static partial class SamusChargeColorFormat
 {
-    /// <summary>Supported color schema revision, requiring the complete suit/phase and Hyper-shot row sets.</summary>
-    public const int Version = 2;
     /// <summary>Six playback phases per suit, matching native charge lists $91:D7DB/$D7E7/$D7F3 and pseudo-Screw lists $D805/$D811/$D81D.</summary>
     public const int PhasesPerSuit = 6;
     /// <summary>Ten Hyper-shot playback frames in the native $91:D82B–$D83D reverse palette sequence.</summary>

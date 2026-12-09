@@ -9,39 +9,17 @@ using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Exports the three ordinary suit palettes; selection and palette timing stay compiled.</summary>
+/// <summary>Reads the three suits' palettes from the cartridge.</summary>
 public static partial class SamusSuitColorExtractor
 {
-    /// <summary>Exports the ordinary Power, Varia, and Gravity suit OBJ palette rows, not suit-up effects or transient palette cycles.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for $9B:9400, $9B:9520, and $9B:9800 respectively.</param>
-    /// <returns>A new UTF-8 JSON buffer with three named sixteen-color arrays including color zero; each RGB5 channel is 0..31.</returns>
-    /// <remarks>Only lower-fifteen-bit color channels are represented. Equipped-suit priority, CGRAM installation, and palette timing remain runtime mechanics.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    internal static SamusSuitColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        return new SamusSuitColorDocument
-        {
-            Version = SamusSuitColorFile.Version,
-            Power = Read(Address(SamusSuit.Power)),
-            Varia = Read(Address(SamusSuit.Varia)),
-            Gravity = Read(Address(SamusSuit.Gravity)),
-        };
+    /// <summary>The Power, Varia and Gravity suits' palettes.</summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static InstalledSamusSuitColors Decode(ISnesAddressSpace bus) => new(Palette(bus, SamusSuit.Power), Palette(bus, SamusSuit.Varia),
+        Palette(bus, SamusSuit.Gravity));
 
-        PaletteRgb5[] Read(int address)
-        {
-            byte[] source = RomDataReader.ReadFixedBank(bus, address,
-                SamusSuitColorFormat.ColorsPerSuit * sizeof(ushort));
-            var result = new PaletteRgb5[SamusSuitColorFormat.ColorsPerSuit];
-            for (int index = 0; index < result.Length; index++)
-            {
-                int color = LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]);
-                result[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(color));
-            }
-            return result;
-        }
-    }
+    /// <summary>One suit's palette.</summary>
+    private static RgbColor[] Palette(ISnesAddressSpace bus, SamusSuit suit) =>
+        CartridgeColours.RowAsShown(bus, Address(suit), SamusSuitColorFormat.ColorsPerSuit);
 
     /// <summary>Where the cartridge holds <paramref name="suit"/>'s ordinary palette: its colour zero's word.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="suit"/> is no suit Samus wears.</exception>

@@ -1,11 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
 
-/// <summary>Installed filename and supported schema revision for the boss's bounded editable palette images.</summary>
+/// <summary>The shape of Spore Spawn's colour images.</summary>
 public static partial class SporeSpawnColorFormat
 {
-    /// <summary>Supported schema revision, requiring the frame counts and sixteen RGB5 colors per row.</summary>
-    public const int Version = 2;
-
     /// <summary>The colours in each Spore Spawn colour image, including the transparent first colour.</summary>
     public const int ColorsPerFrame = 16;
 

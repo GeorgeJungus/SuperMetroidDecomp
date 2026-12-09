@@ -66,13 +66,13 @@ internal static partial class MapPresentationDecoder
             TitleGraphicsExtractor.Characters(bus));
         var colours = new ImportPresentationColours(
             new SamusMapColourTables(
-                SamusVisorColorFile.Compile(documents.SamusVisor),
-                SamusHurtColorFile.Compile(documents.SamusHurt),
-                SamusSuitColorFile.Compile(documents.SamusSuit),
-                SamusFullBodyCycleColorFile.Compile(documents.SamusFullBodyCycle).ToColours(),
-                SamusChargeColorFile.Compile(documents.SamusCharge).ToColours(),
-                SamusHyperBeamColorFile.Compile(documents.SamusHyperBeam).ToColours(),
-                CrystalFlashColorFile.Compile(documents.CrystalFlash)),
+                SamusVisorColorExtractor.Decode(bus),
+                SamusHurtColorExtractor.Decode(bus),
+                SamusSuitColorExtractor.Decode(bus),
+                SamusFullBodyCycleColorExtractor.Decode(bus).ToColours(),
+                SamusChargeColorExtractor.Decode(bus).ToColours(),
+                SamusHyperBeamColorExtractor.Decode(bus).ToColours(),
+                CrystalFlashColorExtractor.Decode(bus)),
             TitlePaletteFile.Compile(documents.TitlePalette),
             MapStaticPalettesFile.Compile(documents.StaticPalettes),
             CeresRidleyColorFile.Compile(documents.CeresRidley),
@@ -105,11 +105,11 @@ internal static partial class MapPresentationDecoder
                 GameOptionsSourcePresentation.Compile(documents.GameOptions),
                 EndingTextPresentation.Compile(documents.EndingText)),
             CreditsPresentation.Compile(documents.Credits));
-        return new ImportAreaMapPresentation(Screens(documents), characters, colours, imported);
+        return new ImportAreaMapPresentation(Screens(documents, bus), characters, colours, imported);
     }
 
     /// <summary>The screens' content the game reads, compiled from the documents the installation holds.</summary>
-    internal static ScreenContent Screens(MapPresentationDocuments documents)
+    internal static ScreenContent Screens(MapPresentationDocuments documents, ISnesAddressSpace bus)
     {
         Ensure.NotNull(documents);
         var areas = new Dictionary<AreaId, IAreaMapView>();
@@ -138,7 +138,7 @@ internal static partial class MapPresentationDecoder
             TitleGradient = TitleGradientFile.Compile(documents.TitleGradient),
             MotherBrainRainbowBeamColours = MotherBrainBeamColourFile.Compile(documents.MotherBrainBeam),
             CeresHaze = scene.CeresHaze,
-            PowerBombGlowColors = PowerBombGlowColorFile.Compile(documents.PowerBombGlow),
+            PowerBombGlowColors = PowerBombGlowColorExtractor.Decode(bus),
             CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Compile(documents.CeresRidleyGetawayBoostDelays),
         };
     }

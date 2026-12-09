@@ -21,11 +21,11 @@ public sealed partial class MotherBrainDeathColorCatalog
     internal MotherBrainDeathColorCatalog(IReadOnlyList<MotherBrainDeathFadeStage> bodyFade, RgbColor[][] corpseFade)
     {
         Ensure.NotNull(bodyFade);
-        this.bodyFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Body)], MotherBrainDeathColorFile.BodyFadeFrameCount,
+        this.bodyFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Body)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
             MotherBrainDeathColorFormat.BodyColorCount, "Mother Brain death body fade");
-        legFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Legs)], MotherBrainDeathColorFile.BodyFadeFrameCount,
+        legFade = new InstalledColourRows([.. bodyFade.Select(stage => stage.Legs)], MotherBrainDeathColorFormat.BodyFadeFrameCount,
             MotherBrainDeathColorFormat.BodyColorCount, "Mother Brain death leg fade");
-        this.corpseFade = new InstalledColourRows(corpseFade, MotherBrainDeathColorFile.CorpseFadeFrameCount,
+        this.corpseFade = new InstalledColourRows(corpseFade, MotherBrainDeathColorFormat.CorpseFadeFrameCount,
             MotherBrainDeathColorFormat.CorpseColorCount, "Mother Brain death corpse fade");
     }
 

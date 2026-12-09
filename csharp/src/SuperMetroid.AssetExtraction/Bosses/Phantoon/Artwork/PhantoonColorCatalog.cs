@@ -32,10 +32,10 @@ public sealed partial class PhantoonColorCatalog
             health.TryGetValue(band, out RgbColor[]? colours) ? colours : throw new InvalidDataException($"The health palettes have no colours for {band}."),
             PhantoonColorFormat.HealthBandColorCount, $"Phantoon {band} health palette"));
         this.fadeOut = new InstalledColourRows(fadeOut, PhantoonColorFormat.FadeOutCount, "Phantoon fade-out");
-        if (powerOn.Count != PhantoonColorFormat.PoweredPartKeys.Count)
+        if (powerOn.Count != PhantoonColorFormat.PoweredParts.Count)
             throw new InvalidDataException("The power-on targets must name exactly the parts the power-on fades.");
         this.powerOn = new Dictionary<WreckedShipPoweredPart, InstalledColourRows>();
-        foreach (WreckedShipPoweredPart part in PhantoonColorFormat.PoweredPartKeys.Keys)
+        foreach (WreckedShipPoweredPart part in PhantoonColorFormat.PoweredParts)
             this.powerOn.Add(part, new InstalledColourRows(powerOn.TryGetValue(part, out RgbColor[]? colours)
                     ? colours
                     : throw new InvalidDataException($"The power-on targets have no colours for {part}."),

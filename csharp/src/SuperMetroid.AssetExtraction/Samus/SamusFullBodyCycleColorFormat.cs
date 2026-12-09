@@ -2,11 +2,9 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Defines the document identity and fixed native full-body palette geometry.</summary>
+/// <summary>The shape of Samus's full-body palette cycles.</summary>
 public static partial class SamusFullBodyCycleColorFormat
 {
-    /// <summary>Supported full-body cycle color schema revision.</summary>
-    public const int Version = 2;
     /// <summary>Number of supported suit variants: Power, Varia, and Gravity.</summary>
     public const int SuitCount = 3;
     /// <summary>Number of ordered palette shades in each family and suit.</summary>

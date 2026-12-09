@@ -176,30 +176,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The room effects' colour blends.</summary>
     internal required RoomFxPaletteBlendDocument RoomFxBlends { get; init; }
 
-    /// <summary>The Power Bomb's glow colours.</summary>
-    internal required PowerBombGlowColorDocument PowerBombGlow { get; init; }
-
-    /// <summary>Samus's visor colours.</summary>
-    internal required SamusVisorColorDocument SamusVisor { get; init; }
-
-    /// <summary>Samus's hurt colours.</summary>
-    internal required SamusHurtColorDocument SamusHurt { get; init; }
-
-    /// <summary>Samus's suit colours.</summary>
-    internal required SamusSuitColorDocument SamusSuit { get; init; }
-
-    /// <summary>Samus's full-body cycle colours.</summary>
-    internal required SamusFullBodyCycleColorDocument SamusFullBodyCycle { get; init; }
-
-    /// <summary>Samus's charge colours.</summary>
-    internal required SamusChargeColorDocument SamusCharge { get; init; }
-
-    /// <summary>Samus's Hyper Beam colours.</summary>
-    internal required SamusHyperBeamColorDocument SamusHyperBeam { get; init; }
-
-    /// <summary>The Crystal Flash's colours.</summary>
-    internal required CrystalFlashColorDocument CrystalFlash { get; init; }
-
     /// <summary>Ceres Ridley's colours.</summary>
     internal required CeresRidleyColorDocument CeresRidley { get; init; }
 
@@ -289,14 +265,6 @@ internal sealed partial record MapPresentationDocuments
             MotherBrainRoom = MotherBrainRoomColorExtractor.Document(bus),
             RoomFxLayer3 = RoomFxLayer3TilemapExtractor.Document(bus),
             RoomFxBlends = RoomFxPaletteBlendExtractor.Document(bus),
-            PowerBombGlow = PowerBombGlowColorExtractor.Document(bus),
-            SamusVisor = SamusVisorColorExtractor.Document(bus),
-            SamusHurt = SamusHurtColorExtractor.Document(bus),
-            SamusSuit = SamusSuitColorExtractor.Document(bus),
-            SamusFullBodyCycle = SamusFullBodyCycleColorExtractor.Document(bus),
-            SamusCharge = SamusChargeColorExtractor.Document(bus),
-            SamusHyperBeam = SamusHyperBeamColorExtractor.Document(bus),
-            CrystalFlash = CrystalFlashColorExtractor.Document(bus),
             CeresRidley = CeresRidleyColorExtractor.Document(bus),
             CeresRidleyFloor = CeresRidleyMode7ColorExtractor.Document(bus),
             CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Document(bus),

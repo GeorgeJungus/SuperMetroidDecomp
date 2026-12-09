@@ -5,54 +5,30 @@ using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Exports charge-body and Hyper-shot colors in native playback order.</summary>
+/// <summary>Reads Samus's charge, pseudo-Screw and Hyper-shot palettes from the cartridge.</summary>
 public static partial class SamusChargeColorExtractor
 {
-    /// <summary>Exports charged-beam and pseudo-Screw body palettes by suit, plus Hyper-shot flash palettes in native playback order.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for bank-$91 suit/phase pointer lists and their bank-$9B sixteen-color payloads.</param>
-    /// <returns>A new UTF-8 JSON buffer with three suits, six phases per charge/pseudo-Screw family, and ten Hyper-shot frames; all colors use RGB5 channels 0..31.</returns>
-    /// <remarks>Suit order is Power, Varia, Gravity. Hyper-shot pointers are read in descending table-offset order $14..$02, not ascending source order. Full palette rows include color zero; bit 15 is not represented. Charge thresholds, phase cadence, and projectile behavior are not exported.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    internal static SamusChargeColorDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Each suit's six charged-beam and six pseudo-Screw palettes, and the Hyper shot's ten in the order its cycle shows
+    /// them, the reverse of the cartridge's pointer table.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static InstalledSamusChargeColors Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        Dictionary<string, PaletteRgb5[][]> charged = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(SamusChargeKind.ChargedBeam, place));
-        Dictionary<string, PaletteRgb5[][]> pseudo = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(SamusChargeKind.PseudoScrew, place));
-        var hyper = new PaletteRgb5[SamusChargeColorFormat.HyperFrameCount][];
-        for (int frame = 0; frame < hyper.Length; frame++)
-            hyper[frame] = ReadColors(HyperShotAddress(bus, frame));
-        return new SamusChargeColorDocument
-        {
-            Version = SamusChargeColorFormat.Version,
-            ChargedBeam = charged,
-            PseudoScrew = pseudo,
-            HyperShot = hyper,
-        };
+        return new(BySuit(SamusChargeKind.ChargedBeam), BySuit(SamusChargeKind.PseudoScrew),
+            new InstalledSamusHyperBeamColors([.. Enumerable.Range(0, SamusChargeColorFormat.HyperFrameCount).Select(frame =>
+                Palette(HyperShotAddress(bus, SamusChargeColorFormat.HyperFrameCount - 1 - frame)))]));
 
-        PaletteRgb5[][] ReadSixPhaseList(SamusChargeKind kind, int place)
-        {
-            var phases = new PaletteRgb5[SamusChargeColorFormat.PhasesPerSuit][];
-            for (int phase = 0; phase < phases.Length; phase++)
-                phases[phase] = ReadColors(Address(bus, new SamusChargeShade(kind, SamusSuitListLayout.Order[place], phase)));
-            return phases;
-        }
+        Dictionary<SamusSuit, RgbColor[][]> BySuit(SamusChargeKind kind) => SamusSuitListLayout.Order.ToDictionary(suit => suit,
+            suit => Enumerable.Range(0, SamusChargeColorFormat.PhasesPerSuit)
+                .Select(phase => Palette(Address(bus, new SamusChargeShade(kind, suit, phase)))).ToArray());
 
-        PaletteRgb5[] ReadColors(int address)
-        {
-            byte[] source = RomDataReader.ReadFixedBank(bus, address,
-                SamusChargeColorFormat.ColorsPerPalette * sizeof(ushort));
-            var result = new PaletteRgb5[SamusChargeColorFormat.ColorsPerPalette];
-            for (int index = 0; index < result.Length; index++)
-            {
-                int word = LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]);
-                result[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-            }
-            return result;
-        }
+        RgbColor[] Palette(int address) => CartridgeColours.RowAsShown(bus, address, SamusChargeColorFormat.ColorsPerPalette);
     }
 
     /// <summary>
