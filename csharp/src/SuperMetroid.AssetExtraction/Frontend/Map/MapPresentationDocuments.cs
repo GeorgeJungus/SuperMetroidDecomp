@@ -55,21 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The pause backdrops.</summary>
-    internal required PauseBackdropDocument PauseBackdrops { get; init; }
-
-    /// <summary>The pause screen's wireframes.</summary>
-    internal required PauseWireframeDocument PauseWireframes { get; init; }
-
-    /// <summary>The equipment page's base cells.</summary>
-    internal required PauseEquipmentBaseDocument PauseEquipmentBase { get; init; }
-
-    /// <summary>The equipment page's labels.</summary>
-    internal required PauseEquipmentLabelDocument PauseEquipmentLabels { get; init; }
-
-    /// <summary>The reserve tank interface.</summary>
-    internal required PauseReserveUiDocument PauseReserveUi { get; init; }
-
     /// <summary>The pause selectors' artwork.</summary>
     internal required PauseSelectorDocument PauseSelectors { get; init; }
 
@@ -168,11 +153,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            PauseBackdrops = PauseBackdropExtractor.Document(bus),
-            PauseWireframes = PauseWireframeExtractor.Document(bus),
-            PauseEquipmentBase = PauseEquipmentBaseExtractor.Document(bus),
-            PauseEquipmentLabels = PauseEquipmentLabelExtractor.Document(bus),
-            PauseReserveUi = PauseReserveUiExtractor.Document(bus),
             PauseSelectors = pauseSelectors,
             PauseSelectorLayout = PauseSelectorLayoutFile.Document(pauseSelectors),
             PauseReserveTanks = pauseReserveTanks,

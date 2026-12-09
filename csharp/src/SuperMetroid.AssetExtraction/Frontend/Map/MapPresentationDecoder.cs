@@ -86,11 +86,11 @@ internal static partial class MapPresentationDecoder
         var imported = new ImportPresentationDocuments(
             FileSelectSourcePresentation.Compile(documents.FileSelect.Layout, documents.FileSelect.Artwork),
             new PauseScreenArtwork(
-                PauseBackdropPresentation.Compile(documents.PauseBackdrops),
-                PauseWireframePresentation.Compile(documents.PauseWireframes),
-                PauseEquipmentBasePresentation.Compile(documents.PauseEquipmentBase),
-                PauseEquipmentLabelPresentation.Compile(documents.PauseEquipmentLabels),
-                PauseReserveUiFile.Compile(documents.PauseReserveUi)),
+                PauseBackdropExtractor.Decode(bus),
+                PauseWireframeExtractor.Decode(bus),
+                PauseEquipmentBaseExtractor.Decode(bus),
+                PauseEquipmentLabelExtractor.Decode(bus),
+                PauseReserveUiExtractor.Decode(bus)),
             RoomFxLayer3Pages.Compile(documents.RoomFxLayer3),
             new GameplayMessageArtwork(
                 GameplayMessageTitlePresentation.Compile(documents.MessageTitles),

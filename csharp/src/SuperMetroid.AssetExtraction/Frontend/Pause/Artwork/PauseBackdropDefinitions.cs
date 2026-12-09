@@ -4,8 +4,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 /// <summary>Pause BG2 presentation geometry and import-only native sources.</summary>
 public static partial class PauseBackdropDefinitions
 {
-    /// <summary>Supported pause-backdrop JSON schema revision one.</summary>
-    public const int Version = 1;
     /// <summary>Full backdrop dimensions: 32 tile columns and 32 tile rows, with cells serialized in row-major order.</summary>
     public const int Columns = 32, Rows = 32;
     /// <summary>Full backdrop size: 1024 tile-reference cells and 2048 transfer bytes, with each cell encoded as a little-endian sixteen-bit BG word.</summary>

@@ -5,50 +5,37 @@ using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Decodes the pause backdrop of each area and its button row.</summary>
 public static partial class PauseBackdropExtractor
 {
-    /// <summary>Combines the native pause frame with each area label, converts every tile word to semantic atlas coordinates, and serializes the shared button strip.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the pause frame, area-label pointers, and button tilemap.</param>
-    internal static PauseBackdropDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Each area's backdrop, the pause frame with the area's label written in, and the button strip; every cell is read
+    /// from its tilemap word.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A word names a character neither page loads.</exception>
+    internal static PauseBackdropPresentation Decode(ISnesAddressSpace bus)
     {
         byte[] frame = RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseFrameTilemap, PauseBackdropDefinitions.ByteCount);
-        var areas = new Dictionary<string, PauseBackdropCell[]>();
+        var areas = new Dictionary<AreaId, BackgroundTile[]>();
         foreach (AreaId area in AreaIds.All)
         {
             byte[] image = frame.ToArray();
-            int label = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.PauseAreaLabelPointers.AddWithinBank(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2));
+            int label = RomDataReader.ReadWordFixedBank(bus,
+                PauseMenuSourceDefinitions.PauseAreaLabelPointers.AddWithinBank(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2));
             RomDataReader.ReadFixedBank(bus, SnesAddress.InBank(PauseMenuSourceDefinitions.PauseAreaLabelBank.Bank, label), PauseBackdropDefinitions.LabelWords * 2)
                 .CopyTo(image, PauseBackdropDefinitions.LabelCell * 2);
-            areas.Add(AreaIdKeys.Installed.Of(area), Cells(image, AreaIdKeys.Installed.Of(area)));
+            areas.Add(area, Tiles(image, area.ToString()));
         }
-        var buttons = Cells(RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseButtonTilemap,
-            PauseBackdropDefinitions.ButtonCells * 2), "Buttons");
-        return new() { Version = PauseBackdropDefinitions.Version, Areas = areas, Buttons = buttons };
+        return PauseBackdropPresentation.FromTilemaps(areas, Tiles(RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseButtonTilemap,
+            PauseBackdropDefinitions.ButtonCells * 2), "Buttons"));
 
-        static PauseBackdropCell[] Cells(byte[] image, string name)
-        {
-            var cells = new PauseBackdropCell[image.Length / sizeof(ushort)];
-            for (int index = 0; index < cells.Length; index++)
-            {
-                var word = new MapTileWord(BinaryPrimitives.ReadUInt16LittleEndian(image.AsSpan(index * 2)));
-                int character = word.CharacterIndex;
-                if (character >= PauseBackdropDefinitions.AtlasTileCount * 2)
-                    throw new InvalidDataException($"Pause backdrop {name} cell {index} references an unloaded character {character}.");
-                cells[index] = new()
-                {
-                    Atlas = character < PauseBackdropDefinitions.AtlasTileCount ? PauseAtlas.Map : PauseAtlas.Interface,
-                    TileColumn = character % PauseBackdropDefinitions.AtlasColumns,
-                    TileRow = character % PauseBackdropDefinitions.AtlasTileCount / PauseBackdropDefinitions.AtlasColumns,
-                    Palette = word.PaletteIndex, Priority = word.HasPriority,
-                    FlipX = (word.Mirroring & PictureFlip.Horizontal) != PictureFlip.None,
-                    FlipY = (word.Mirroring & PictureFlip.Vertical) != PictureFlip.None,
-                };
-            }
-            return cells;
-        }
+        static BackgroundTile[] Tiles(byte[] image, string name) => [.. Enumerable.Range(0, image.Length / sizeof(ushort))
+            .Select(index => PauseTileWords.Tile(BinaryPrimitives.ReadUInt16LittleEndian(image.AsSpan(index * 2)), $"{name} cell {index}"))];
     }
 }

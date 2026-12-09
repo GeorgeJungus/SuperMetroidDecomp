@@ -32,7 +32,7 @@ public sealed partial class PauseEquipmentLabelPresentation
     internal IEnumerable<int> PageCells(PauseEquipmentLabelId label)
     {
         CompiledLabel compiled = labels[label];
-        return Enumerable.Range(compiled.PageCell, PauseEquipmentLabelKeys.WordCount(PauseEquipmentLabelDefinitions.Labels[label].ShownWidth));
+        return Enumerable.Range(compiled.PageCell, PauseEquipmentLabelWidths.WordCount(PauseEquipmentLabelDefinitions.Labels[label].ShownWidth));
     }
 
     /// <summary>Clears uncollected strips, recolors collected but unequipped strips, and replaces ordinary beam labels with Hyper when active.</summary>
@@ -67,53 +67,49 @@ public sealed partial class PauseEquipmentLabelPresentation
         }
     }
 
-    /// <summary>Validates and compiles pause-equipment-labels.json into every label's placement and tiles.</summary>
-    /// <param name="document">The document.</param>
-    /// <returns>Compiled inventory-label artwork independent of the mutable document collections and cartridge memory.</returns>
-    /// <exception cref="InvalidDataException">The JSON, version, exact label set, cell references, placement, disabled palette, or permitted label/live-state footprints are invalid.</exception>
-    internal static PauseEquipmentLabelPresentation Compile(PauseEquipmentLabelDocument document)
+    /// <summary>
+    /// Builds the presentation from every label's place and tiles, the blank strip and the disabled colour set, checking
+    /// each label lies on the page, holds its width's tiles and overlaps neither another label nor the wireframe or reserve
+    /// cells.
+    /// </summary>
+    /// <param name="places">Each label's place and tiles.</param>
+    /// <param name="blank">The blank strip.</param>
+    /// <param name="disabledPalette">The colour set of a collected but unequipped label.</param>
+    /// <exception cref="InvalidDataException">A label is missing, misshapen or out of place.</exception>
+    internal static PauseEquipmentLabelPresentation Create(Dictionary<PauseEquipmentLabelId, PauseEquipmentLabelPlace> places, BackgroundTile[] blank,
+        int disabledPalette)
     {
-        Ensure.NotNull(document);
-        if (document.Version != PauseEquipmentLabelArtworkDefinitions.Version || document.Labels is null ||
-            document.Blank is null || document.Blank.Length != PauseEquipmentLabelArtworkDefinitions.EquipmentWords ||
-            (uint)document.DisabledPalette >= 8)
-            throw new InvalidDataException("Pause equipment labels require version 1, nine blank cells and a valid disabled palette.");
-
+        if (blank.Length != PauseEquipmentLabelArtworkDefinitions.EquipmentWords)
+            throw new InvalidDataException("Pause equipment labels require nine blank cells.");
         PauseEquipmentLabelId[] expected = Enum.GetValues<PauseEquipmentLabelId>();
-        if (document.Labels.Count != expected.Length ||
-            expected.Any(id => !document.Labels.ContainsKey(PauseEquipmentLabelKeys.Name(id))))
-            throw new InvalidDataException("Pause equipment labels require the fourteen ordinary labels and Beam.Hyper exactly once.");
-
+        if (places.Count != expected.Length)
+            throw new InvalidDataException("Pause equipment labels require the fourteen ordinary labels and Hyper exactly once.");
         var compiled = new Dictionary<PauseEquipmentLabelId, CompiledLabel>();
         var occupied = new HashSet<int>();
         foreach (PauseEquipmentLabelId id in expected)
         {
-            string key = PauseEquipmentLabelKeys.Name(id);
-            PauseEquipmentLabel label = document.Labels[key] ??
-                throw new InvalidDataException($"Pause equipment label {key} is null.");
+            PauseEquipmentLabelPlace label = places[id];
             PauseEquipmentLabelDefinition definition = PauseEquipmentLabelDefinitions.Labels[id];
-            int words = PauseEquipmentLabelKeys.WordCount(definition.StoredWidth);
-            if (label.Cells is null || label.Cells.Length != words ||
+            int words = PauseEquipmentLabelWidths.WordCount(definition.StoredWidth);
+            if (label.Tiles.Length != words ||
                 (uint)label.Column >= PauseEquipmentLabelArtworkDefinitions.TilemapColumns ||
                 (uint)label.Row >= PauseEquipmentLabelArtworkDefinitions.TilemapRows ||
-                label.Column + PauseEquipmentLabelKeys.WordCount(definition.ShownWidth) > PauseEquipmentLabelArtworkDefinitions.TilemapColumns)
-                throw new InvalidDataException($"Pause equipment label {key} has invalid cells or placement.");
+                label.Column + PauseEquipmentLabelWidths.WordCount(definition.ShownWidth) > PauseEquipmentLabelArtworkDefinitions.TilemapColumns)
+                throw new InvalidDataException($"Pause equipment label {id} has invalid cells or placement.");
             int destinationCell = label.Row * PauseEquipmentLabelArtworkDefinitions.TilemapColumns + label.Column;
             if (!definition.BorrowsPageCells)
             {
                 for (int cell = destinationCell; cell < destinationCell + words; cell++)
                 {
                     if (PauseEquipmentBaseTiles.IsNonInventoryLiveOwnedCell(cell))
-                        throw new InvalidDataException($"Pause equipment label {key} overlaps wireframe or reserve state at cell {cell}.");
-                    if (!occupied.Add(cell)) throw new InvalidDataException($"Pause equipment label {key} overlaps another label.");
+                        throw new InvalidDataException($"Pause equipment label {id} overlaps wireframe or reserve state at cell {cell}.");
+                    if (!occupied.Add(cell)) throw new InvalidDataException($"Pause equipment label {id} overlaps another label.");
                 }
             }
-            compiled.Add(id, new CompiledLabel(destinationCell, PauseTileGrid.Compile(label.Cells, key)));
+            compiled.Add(id, new CompiledLabel(destinationCell, label.Tiles));
         }
-
-        return new(compiled, PauseTileGrid.Compile(document.Blank, "Equipment.Blank"), document.DisabledPalette);
+        return new(compiled, blank, disabledPalette);
     }
-
     /// <summary>
     /// Uncollected labels and Hyper's discarded beam slots show the installed blank strip across their selected width.
     /// </summary>

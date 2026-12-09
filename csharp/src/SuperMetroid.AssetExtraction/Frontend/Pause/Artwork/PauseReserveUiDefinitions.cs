@@ -1,4 +1,6 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 
@@ -7,8 +9,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 /// <summary>Editable reserve-label, digit and arrow presentation sources and dimensions; the arrow's pulse length is <see cref="PauseReserveArrowDefinitions"/>.</summary>
 public static partial class PauseReserveUiDefinitions
 {
-    /// <summary>Supported reserve UI document schema revision.</summary>
-    public const int Version = 1;
     /// <summary>Equipment-page tilemap dimensions in cells.</summary>
     public const int TilemapColumns = 32, TilemapRows = 32;
     /// <summary>Fixed label lengths and digit glyph count.</summary>
@@ -22,9 +22,9 @@ public static partial class PauseReserveUiDefinitions
     /// <summary>$82:8F70: the zero digit's tile, glyph 4 in palette two; digits zero through nine are consecutive.</summary>
     public static BackgroundTile DigitZeroTile { get; } = new(4, 2, FlipHorizontally: false, FlipVertically: false, HighPriority: false);
     /// <summary>$82:ADE4/$ADF6 solid-arrow color six.</summary>
-    public static PaletteRgb5 SolidShade { get; } = new() { Red = 22, Green = 10, Blue = 0 };
+    public static RgbColor SolidShade { get; } = new FadeLevelColour(22, 10, 0).ToColour();
     /// <summary>$82:ADDD/$ADEF solid-arrow color eleven.</summary>
-    public static PaletteRgb5 SolidLight { get; } = new() { Red = 30, Green = 28, Blue = 0 };
+    public static RgbColor SolidLight { get; } = new FadeLevelColour(30, 28, 0).ToColour();
     /// <summary>BG palette selectors used by enabled and disabled reserve arrows.</summary>
     public const int EnabledPalette = 6, DisabledPalette = 7;
     /// <summary>First vertical arrow cell, number of vertical arrows, and row stride in cells.</summary>
