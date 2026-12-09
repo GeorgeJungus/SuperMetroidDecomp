@@ -7,38 +7,37 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// The sheets the Godot game's pictures are cut from, as the cartridge's decoded parts compose them: each family of
-/// sheets composed as it is first asked for, each sheet its manifest and its pixels and maps.
+/// The sheets the Godot game's pictures are cut from, as the cartridge's decoded parts compose them: every family of
+/// sheets, composed before anything is cut from them, each sheet its manifest and its pixels and maps.
 /// </summary>
 internal sealed partial class EngineSheetSource
 {
-    /// <summary>Each family's sheets by name, composed by whichever thread first asks.</summary>
-    private readonly Dictionary<string, Lazy<Dictionary<string, ConvertedSheet>>> _families;
+    /// <summary>Each family's sheets by name.</summary>
+    private readonly Dictionary<string, Dictionary<string, ConvertedSheet>> _families;
 
     /// <summary>The frame rectangles of each sheet that show anything, found by whichever thread first asks.</summary>
     private readonly ConcurrentDictionary<(string Family, string Sheet), Lazy<HashSet<FrameRectangle>>> _shown = new();
 
-    /// <summary>The sheets composed from <paramref name="cartridge"/>'s decoded parts.</summary>
-    internal EngineSheetSource(DecodedCartridge cartridge)
+    /// <summary>The sheets of <paramref name="families"/>.</summary>
+    internal EngineSheetSource(ComposedSheetFamilies families)
     {
         _families = new(StringComparer.Ordinal)
         {
-            [AssetFamilyNames.SpriteSheetDirectoryName] = Family(() => cartridge.SpriteSheets),
-            [AssetFamilyNames.RoomBlockSheetDirectoryName] = Family(() => cartridge.RoomBlockSheets.Sheets),
-            [AssetFamilyNames.BossBodySheetDirectoryName] = Family(() => cartridge.BossBodySheets.Sheets),
-            [AssetFamilyNames.EnemySheetDirectoryName] = Family(() =>
-                [.. cartridge.EnemySheets.Sheets.Select(sheet => new NamedConvertedSheet(sheet.Key, sheet.Value))]),
+            [AssetFamilyNames.SpriteSheetDirectoryName] = Family(families.Sprites),
+            [AssetFamilyNames.RoomBlockSheetDirectoryName] = Family(families.RoomBlocks.Sheets),
+            [AssetFamilyNames.BossBodySheetDirectoryName] = Family(families.BossBodies.Sheets),
+            [AssetFamilyNames.EnemySheetDirectoryName] = new Dictionary<string, ConvertedSheet>(families.Enemies.Sheets, StringComparer.Ordinal),
         };
     }
 
-    /// <summary>A family's sheets by name, once they are composed.</summary>
-    private static Lazy<Dictionary<string, ConvertedSheet>> Family(Func<IReadOnlyList<NamedConvertedSheet>> sheets) =>
-        new(() => sheets().ToDictionary(sheet => sheet.Name, sheet => sheet.Sheet, StringComparer.Ordinal));
+    /// <summary>A family's sheets by name.</summary>
+    private static Dictionary<string, ConvertedSheet> Family(IReadOnlyList<NamedConvertedSheet> sheets) =>
+        sheets.ToDictionary(sheet => sheet.Name, sheet => sheet.Sheet, StringComparer.Ordinal);
 
     /// <summary>The sheets of <paramref name="family"/>.</summary>
     /// <exception cref="InvalidDataException">There is no such family.</exception>
-    private Dictionary<string, ConvertedSheet> SheetsOf(string family) => _families.TryGetValue(family, out Lazy<Dictionary<string, ConvertedSheet>>? sheets)
-        ? sheets.Value
+    private Dictionary<string, ConvertedSheet> SheetsOf(string family) => _families.TryGetValue(family, out Dictionary<string, ConvertedSheet>? sheets)
+        ? sheets
         : throw new InvalidDataException($"There is no family of sheets {family}.");
 
     /// <summary>The sheet of a family named <paramref name="sheet"/>.</summary>

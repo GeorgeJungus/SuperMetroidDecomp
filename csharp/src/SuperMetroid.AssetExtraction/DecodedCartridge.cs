@@ -7,6 +7,8 @@ namespace SuperMetroid.AssetExtraction;
 /// <summary>
 /// What the cartridge holds, decoded: each part when first asked for, once, on whichever thread asks first, and kept. The
 /// Rebirth game's assets are made from these parts, and what composes their sheets reads the parts themselves: nothing decoded is written out to be read back.
+/// The sheets are not parts: they are composed all at once from the parts, before anything is cut from them
+/// (<see cref="SheetFamilies.ComposedSheetFamilies"/>).
 /// </summary>
 internal sealed partial class DecodedCartridge
 {
@@ -59,14 +61,6 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<Rooms.RoomBlockInventory> _roomBlockInventory;
 
-    private readonly Lazy<Artwork.NamedConvertedSheet[]> _spriteSheets;
-
-    private readonly Lazy<SheetFamilies.RoomBlockSheetFamily.ComposedFamily> _roomBlockSheets;
-
-    private readonly Lazy<SheetFamilies.BossBodySheetFamily.ComposedFamily> _bossBodySheets;
-
-    private readonly Lazy<Enemies.EnemySheetComposition> _enemySheets;
-
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeAddressSpace cartridge)
     {
@@ -91,10 +85,6 @@ internal sealed partial class DecodedCartridge
         _roomObjectPictures = new(() => Rooms.RoomObjectVisualCatalogSet.Decode(Cartridge, RoomObjectFrames));
         _xrayReveals = new(() => Samus.XrayRevealExtractor.Decode(Cartridge));
         _roomBlockInventory = new(() => Rooms.RoomBlockInventory.Decode(this));
-        _spriteSheets = new(() => SheetFamilies.SpriteSheetFamily.Compose(this));
-        _roomBlockSheets = new(() => SheetFamilies.RoomBlockSheetFamily.Compose(this));
-        _bossBodySheets = new(() => SheetFamilies.BossBodySheetFamily.Compose(this));
-        _enemySheets = new(() => SheetFamilies.EnemySheetFamily.Compose(this));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -162,16 +152,4 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>Every block each tileset's rooms show, which the block sheets are composed for.</summary>
     internal Rooms.RoomBlockInventory RoomBlockInventory => _roomBlockInventory.Value;
-
-    /// <summary>The sprite sheets, as the assets hold them.</summary>
-    internal Artwork.NamedConvertedSheet[] SpriteSheets => _spriteSheets.Value;
-
-    /// <summary>The room block sheets and background images, with what each pictures.</summary>
-    internal SheetFamilies.RoomBlockSheetFamily.ComposedFamily RoomBlockSheets => _roomBlockSheets.Value;
-
-    /// <summary>The bosses' body sheets, with the manifest of their frames.</summary>
-    internal SheetFamilies.BossBodySheetFamily.ComposedFamily BossBodySheets => _bossBodySheets.Value;
-
-    /// <summary>The enemy sheets, with the manifest of which rooms draw which.</summary>
-    internal Enemies.EnemySheetComposition EnemySheets => _enemySheets.Value;
 }

@@ -16,7 +16,8 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// </summary>
 internal sealed partial class EngineSheets
 {
-    private readonly DecodedCartridge _cartridge;
+    /// <summary>Every family of sheets, composed before anything is cut from them.</summary>
+    private readonly ComposedSheetFamilies _families;
     private readonly EngineSheetSource _composed;
     /// <summary>The pictures of each set of sheets cut together under a folder (<see cref="Cut"/>), cut once by whichever thread first asks.</summary>
     private readonly ConcurrentDictionary<(string Family, string Sheets, string Folder), Lazy<EngineSheetPictures>> _cut = new();
@@ -40,11 +41,11 @@ internal sealed partial class EngineSheets
             : throw new InvalidDataException($"The picture {path} is asked for as {shows}, and was written as {given}.");
     }
 
-    /// <summary>The sheets composed from <paramref name="cartridge"/>'s decoded parts.</summary>
-    internal EngineSheets(DecodedCartridge cartridge)
+    /// <summary>The sheets of <paramref name="families"/>.</summary>
+    internal EngineSheets(ComposedSheetFamilies families)
     {
-        _cartridge = cartridge;
-        _composed = new EngineSheetSource(cartridge);
+        _families = families;
+        _composed = new EngineSheetSource(families);
     }
 
     /// <summary>
@@ -52,7 +53,7 @@ internal sealed partial class EngineSheets
     /// of them differently from room to room: an enemy is given a set of its pictures for each look it has
     /// (<see cref="EnemyLooks"/>); what they spawn is drawn in one look of each.
     /// </summary>
-    private EnemySheetManifestDocument EnemyListing => _cartridge.EnemySheets.Manifest;
+    private EnemySheetManifestDocument EnemyListing => _families.Enemies.Manifest;
 
     /// <summary>The name of the sheets' family that holds the enemies and what they spawn.</summary>
     private const string EnemyFamily = AssetFamilyNames.EnemySheetDirectoryName;

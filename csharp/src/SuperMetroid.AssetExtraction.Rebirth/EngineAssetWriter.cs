@@ -17,6 +17,9 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>The cartridge's decoded parts, which every data file and picture not cut from a sheet is written from.</summary>
     private readonly DecodedCartridge _cartridge;
+
+    /// <summary>Every family of sheets, composed from <see cref="_cartridge"/> before anything is written.</summary>
+    private readonly ComposedSheetFamilies _families;
     private EngineRoomObjects? _roomObjects;
 
     /// <summary>
@@ -55,14 +58,15 @@ public sealed partial class EngineAssetWriter
     /// <summary>Whether <paramref name="path"/> is a picture of one of the rooms' blocks.</summary>
     private static bool IsRoomBlockPicture(string path) => path.StartsWith("tiles/", StringComparison.Ordinal);
 
-    private EngineAssetWriter(DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
+    private EngineAssetWriter(DecodedCartridge cartridge, ComposedSheetFamilies families, EngineAssetTree tree, Task audio)
     {
         _tree = tree;
         foreach (Func<string, bool> pictures in PicturesReadBack)
             tree.KeepForReading(pictures);
         tree.WhenGiven(IsOnePicture, GiveEnemyGlows);
-        _sheets = new EngineSheets(cartridge);
+        _sheets = new EngineSheets(families);
         _cartridge = cartridge;
+        _families = families;
         _audio = audio;
     }
 
@@ -181,8 +185,14 @@ public sealed partial class EngineAssetWriter
         WriteParts(this, AlongsideParts, progress);
     }
 
-    /// <summary>How many parts the assets are written in: how many times <see cref="Write"/> tells its progress.</summary>
-    public static int PartCount => RoomParts.Length + AlongsideParts.Length + FinishingParts.Length;
+    /// <summary>What a watcher is told while every family of sheets is composed, before the first part is written.</summary>
+    private const string ComposingTheSheets = "Composing the sheets…";
+
+    /// <summary>
+    /// How many parts the assets are written in: how many times <see cref="Write"/> tells its progress, the composing of
+    /// the sheets (<see cref="ComposingTheSheets"/>) with the rest.
+    /// </summary>
+    public static int PartCount => 1 + RoomParts.Length + AlongsideParts.Length + FinishingParts.Length;
 
     /// <summary>
     /// Writes the assets from the ROM at <paramref name="rom"/> into the directory <paramref name="assets"/>, which is
@@ -211,7 +221,11 @@ public sealed partial class EngineAssetWriter
             using (Stream source = File.OpenRead(rom))
                 bytes = SupportedCartridge.Read(source);
             var cartridge = new DecodedCartridge(new CartridgeAddressSpace(bytes));
-            var writer = new EngineAssetWriter(cartridge, tree, audio);
+
+            // Every family of sheets is composed first, all at once on every core, so that nothing waits on one being
+            // composed while holding a thread its composition needs (#4774).
+            progress?.Report(ComposingTheSheets);
+            var writer = new EngineAssetWriter(cartridge, ComposedSheetFamilies.Compose(cartridge), tree, audio);
 
             // The rooms, and what never reads them, are written at once, each in its own order, on threads of their
             // own; what reads what both gave is written once both are done, and not at all if either failed.

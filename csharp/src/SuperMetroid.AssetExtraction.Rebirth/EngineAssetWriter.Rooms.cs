@@ -218,7 +218,7 @@ public sealed partial class EngineAssetWriter
         List<SuperMetroid.Core.Fx.BlockAnimation> going = [.. (state.Fx?.Effects ?? []).SelectMany(effect => effect.BlockAnimations).Distinct()];
         if (going.Count == 0)
             return;
-        if (!_cartridge.RoomBlockSheets.Composition.Backgrounds.TryGetValue(sheet, out ComposedRoomBackground? composed))
+        if (!_families.RoomBlocks.Composition.Backgrounds.TryGetValue(sheet, out ComposedRoomBackground? composed))
             return;
         string blockSheet = RoomBlockSheet.NameOf(RoomTilesets.Get(state.GraphicsSet));
         const int cellSize = RoomGridConversions.BlockPixels;

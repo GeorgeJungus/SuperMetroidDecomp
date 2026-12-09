@@ -38,7 +38,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The list has no body of <paramref name="owner"/>, or a frame of it no picture or corner.</exception>
     internal IReadOnlyList<(string Frame, string Picture, int X, int Y)> BossBodyFrames(string owner)
     {
-        if (!_cartridge.BossBodySheets.Manifest.Sheets.TryGetValue(owner, out BossBodySheetFamily.SheetDocument? body))
+        if (!_families.BossBodies.Manifest.Sheets.TryGetValue(owner, out BossBodySheetFamily.SheetDocument? body))
             throw new InvalidDataException($"The list of the bosses' bodies has no body of {owner}.");
         var frames = new List<(string Frame, string Picture, int X, int Y)>();
         foreach ((string frame, BossBodySheetFamily.FrameDocument placed) in body.Frames)
