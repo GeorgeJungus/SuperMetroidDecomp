@@ -34,24 +34,4 @@ public static partial class ColourText
         return new RgbColor(red, green, blue);
     }
 
-    /// <summary>
-    /// The colour <paramref name="text"/> writes in an extracted colour document (#2564), which lies on the game's fade scale
-    /// (<see cref="FadeLevelColour"/>), as every backdrop, tint, glow and fade colour the game steps from does.
-    /// </summary>
-    /// <param name="text">The written colour.</param>
-    /// <param name="context">Names what the colour belongs to in a failure.</param>
-    /// <exception cref="InvalidDataException">The text is not a colour written as <c>#rrggbb</c>, or a channel is not one of the scale's levels.</exception>
-    public static RgbColor ParseOnFadeScale(string? text, string context)
-    {
-        RgbColor colour = Parse(text, context);
-        try
-        {
-            _ = FadeLevelColour.Of(colour);
-        }
-        catch (ArgumentException error)
-        {
-            throw new InvalidDataException($"{context} names colour \"{text}\", whose channels are not all levels of the game's fade scale.", error);
-        }
-        return colour;
-    }
 }

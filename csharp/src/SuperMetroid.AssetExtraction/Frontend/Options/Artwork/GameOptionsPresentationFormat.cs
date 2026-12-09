@@ -24,15 +24,4 @@ public static partial class GameOptionsPresentationFormat
         GameOptionsPage.Special,
     ]);
 
-    /// <summary>The JSON name of each menu layout, which keys its heading and cursor anchors.</summary>
-    private static readonly IReadOnlyDictionary<GameOptionsPage, string> MenuNames =
-        new Dictionary<GameOptionsPage, string>
-        {
-            [GameOptionsPage.Primary] = "Primary",
-            [GameOptionsPage.Controller] = "Controller",
-            [GameOptionsPage.Special] = "Special",
-        };
-
-    /// <summary>The JSON name of a menu layout, which keys its heading and cursor anchors.</summary>
-    internal static string MenuName(GameOptionsPage page) => Ensure.Listed(MenuNames, page);
 }

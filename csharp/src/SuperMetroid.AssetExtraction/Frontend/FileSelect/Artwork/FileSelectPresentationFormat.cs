@@ -22,8 +22,6 @@ public static partial class FileSelectPresentationFormat
     public const int CellCount = PageColumns * PageRows;
     /// <summary>Size of each menu tilemap page in tile cells.</summary>
     public static Extent16<CharacterCells> PageSize => new(PageColumns, PageRows);
-    /// <summary>Width in characters of the sheet addressed by authored background tile cells.</summary>
-    public const int CharacterColumns = 32;
     /// <summary>Height in characters of the sheet addressed by authored background tile cells.</summary>
     public const int CharacterRows = 32;
     /// <summary>The foreground pages, in document order (#2567).</summary>

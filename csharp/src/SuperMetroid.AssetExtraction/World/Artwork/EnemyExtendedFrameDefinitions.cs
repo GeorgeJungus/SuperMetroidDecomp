@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.AssetExtraction.Bosses.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.Kraid.Artwork;
@@ -20,73 +19,8 @@ namespace SuperMetroid.AssetExtraction.World.Artwork;
 /// </summary>
 internal static partial class EnemyExtendedFrameDefinitions
 {
-    /// <summary>Additional Torizo identities introduced by the completed-family schema.</summary>
-    internal const int CompleteTorizoAdditionalFrameCount = 27;
     /// <summary>OAM component bound for ordinary extended frames outside Crocomire's skeleton.</summary>
     internal const int MaximumComponents = 8;
-    /// <summary>Walking Pirate frames published first in the schema order.</summary>
-    internal const int WalkingFrameCount = 35;
-    /// <summary>Wall Pirate frames following the walking family.</summary>
-    internal const int WallFrameCount = 18;
-    /// <summary>Ninja Pirate frames following the wall family.</summary>
-    internal const int NinjaFrameCount = 75;
-    /// <summary>Draygon frames whose editable content consists solely of BG2 tiles.</summary>
-    internal const int DraygonBg2FrameCount = 32;
-    /// <summary>Phantoon frames whose editable content consists solely of BG2 tiles.</summary>
-    internal const int PhantoonBg2FrameCount = 18;
-    /// <summary>Ceres steam OAM frames added after Spore Spawn identities.</summary>
-    internal const int CeresSteamFrameCount = 28;
-    /// <summary>Oum snail OAM frames supplied by Maridia's instruction catalog.</summary>
-    internal const int OumFrameCount = 30;
-    /// <summary>Crocomire tongue and claw sprite frames before the body sequence.</summary>
-    internal const int CrocomireSpriteFrameCount = 9;
-    /// <summary>Body frame count supplied by Crocomire's visual definitions.</summary>
-    internal const int CrocomireBodyFrameCount = CrocomireBodyVisualDefinitions.BodyFrameCount;
-    /// <summary>Single dormant Bomb Torizo statue composition.</summary>
-    internal const int BombTorizoDormantFrameCount = 1;
-    /// <summary>The Torizos' third stand-up pose facing left, which Golden Torizo shows first, before its awakening.</summary>
-    internal const int TorizoFacingLeftStandingUpThirdFrameCount = 1;
-    /// <summary>Kraid arm OAM frames used independently of body art.</summary>
-    internal const int KraidArmFrameCount = 12;
-    /// <summary>Golden Torizo awakening component poses.</summary>
-    internal const int GoldenTorizoAwakeningFrameCount = 6;
-    /// <summary>Golden Torizo walking component poses.</summary>
-    internal const int GoldenTorizoWalkingFrameCount = 10;
-    /// <summary>Golden Torizo rightward turn component poses.</summary>
-    internal const int GoldenTorizoRightwardFrameCount = 11;
-    /// <summary>Torizo backward-jump component poses.</summary>
-    internal const int TorizoJumpBackFrameCount = 3;
-    /// <summary>Golden Torizo right-facing orb component poses.</summary>
-    internal const int GoldenTorizoRightOrbFrameCount = 6;
-    /// <summary>Golden Torizo right-facing sonic attack poses.</summary>
-    internal const int GoldenTorizoRightSonicFrameCount = 21;
-    /// <summary>The Torizos' one left-facing springing pose, which their leaps and falls show.</summary>
-    internal const int TorizoFacingLeftSpringingFrameCount = 1;
-    /// <summary>Golden Torizo left-foot orb component poses.</summary>
-    internal const int GoldenTorizoLeftFootOrbFrameCount = 5;
-    /// <summary>Additional left-facing Torizo jump-back poses.</summary>
-    internal const int TorizoJumpBackLeftNewFrameCount = 2;
-    /// <summary>Golden Torizo left-facing orb component poses.</summary>
-    internal const int GoldenTorizoLeftOrbFrameCount = 12;
-    /// <summary>Total initial Pirate prefix before boss families.</summary>
-    internal const int PirateFrameCount =
-        WalkingFrameCount + WallFrameCount + NinjaFrameCount;
-    /// <summary>Expected complete schema length, checked against family enumeration.</summary>
-    internal const int ExpectedFrameCount =
-        PirateFrameCount + BossSpriteFrameDefinitions.RidleyFrameCount +
-        BossSpriteFrameDefinitions.DraygonSpriteFrameCount + BossSpriteFrameDefinitions.SporeSpawnSpriteFrameCount +
-        CeresSteamFrameCount + OumFrameCount + CrocomireSpriteFrameCount +
-        CrocomireBodyFrameCount + BombTorizoDormantFrameCount +
-        TorizoFacingLeftStandingUpThirdFrameCount + KraidArmFrameCount +
-        GoldenTorizoAwakeningFrameCount + GoldenTorizoWalkingFrameCount +
-        GoldenTorizoRightwardFrameCount + TorizoJumpBackFrameCount +
-        GoldenTorizoRightOrbFrameCount + GoldenTorizoRightSonicFrameCount +
-        TorizoFacingLeftSpringingFrameCount + GoldenTorizoLeftFootOrbFrameCount +
-        TorizoJumpBackLeftNewFrameCount + GoldenTorizoLeftOrbFrameCount +
-        CompleteTorizoAdditionalFrameCount + MotherBrainBodyFrameDefinitions.FrameCount +
-        DraygonBg2FrameCount + PhantoonBg2FrameCount + CrocomireSkeletonVisualDefinitions.FrameCount +
-        KraidFootVisualDefinitions.FrameCount;
-
     /// <summary><paramref name="frame"/> with its document name.</summary>
     private static EnemyFrameName Named(EnemyFrameId frame) => new(frame, EnemyFrameNameDefinitions.Names[frame]);
 

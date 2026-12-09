@@ -17,9 +17,4 @@ public static partial class CharacterCellConversions
     public static Position16<TSpace> CornerPixel<TSpace>(this Position16<CharacterCells> cell) where TSpace : ISpatialSpace =>
         new(cell.X * CellPixels, cell.Y * CellPixels);
 
-    /// <summary>The pixel offset of <typeparamref name="TSpace"/> spanning <paramref name="offset"/>'s cells.</summary>
-    /// <typeparam name="TSpace">The pixel space the grid is shown in.</typeparam>
-    /// <param name="offset">The offset in cells.</param>
-    public static Offset16<TSpace> PixelOffset<TSpace>(this Offset16<CharacterCells> offset) where TSpace : ISpatialSpace =>
-        new(offset.X * CellPixels, offset.Y * CellPixels);
 }

@@ -13,6 +13,4 @@ public static partial class EscapeTimerLayoutNames
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="glyph"/> is the label.</exception>
     public static int DigitValue(EscapeTimerGlyph glyph) => Ensure.Listed(EscapeTimerLayoutDefinitions.DigitValues, glyph);
 
-    /// <summary>The JSON key of an anchor, whose coordinates are pixel offsets from the live timer origin.</summary>
-    public static string AnchorName(EscapeTimerAnchor anchor) => Ensure.Listed(EscapeTimerLayoutDefinitions.AnchorNames, anchor);
 }

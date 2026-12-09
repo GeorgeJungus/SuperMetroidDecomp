@@ -36,9 +36,6 @@ public readonly partial record struct SpritePart(
     public const int MaximumCharacter = 511;
     /// <summary>The last of the eight sprite palette rows.</summary>
     public const int MaximumPalette = 7;
-    /// <summary>The width of the horizontal plane sprites are placed on: the screen and the hidden band beside it.</summary>
-    public const int PlaneWidth = MaximumX - MinimumX + 1;
-
     /// <summary>A validated piece.</summary>
     /// <param name="offset">Top-left corner relative to the sprite origin: X from <see cref="MinimumX"/> through
     /// <see cref="MaximumX"/> and Y from <see cref="MinimumY"/> through <see cref="MaximumY"/> pixels.</param>

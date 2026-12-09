@@ -14,8 +14,6 @@ public static partial class GameOptionsPageDefinitions
     public const int MenuTilemapWidth = 32;
     /// <summary>Rows in each options page, including rows outside the visible screen.</summary>
     public const int MenuTilemapHeight = 32;
-    /// <summary>Number of row-major tile cells in each 32-by-32 options page.</summary>
-    public const int PageCellCount = MenuTilemapWidth * MenuTilemapHeight;
     /// <summary>Height in characters of the atlas addressed by authored background cells.</summary>
     public const int CharacterRows = 32;
     /// <summary>Width in tile cells of a controller-button label patch: three.</summary>
@@ -24,9 +22,6 @@ public static partial class GameOptionsPageDefinitions
     public const int ControllerLabelHeight = ControllerLabels.HeightInTiles;
     /// <summary>Six row-major tile cells required for each controller-button glyph patch.</summary>
     public const int ControllerLabelCellCount = ControllerLabelWidth * ControllerLabelHeight;
-    /// <summary>Size of one controller-label glyph patch in tile cells.</summary>
-    public static Extent16<CharacterCells> ControllerLabelSize => new(ControllerLabelWidth, ControllerLabelHeight);
-
     /// <summary>The controller page's button-label boxes.</summary>
     public static partial class ControllerLabels
     {

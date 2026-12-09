@@ -5,8 +5,6 @@ public static partial class IntroNarrationDefinitions
 {
     /// <summary>Zero-based page column at which every narration line begins.</summary>
     public const int FirstColumn = 1;
-    /// <summary>Maximum glyph count per line, spaces included, from <see cref="FirstColumn"/> on.</summary>
-    public const int MaximumColumns = 29;
     /// <summary>First permitted text row in page cells; presentation lines use even rows with two-row spacing.</summary>
     public const int FirstTextRow = 4;
     /// <summary>Cinematic updates between one typed character and the next, spaces included; independent of host elapsed time.</summary>

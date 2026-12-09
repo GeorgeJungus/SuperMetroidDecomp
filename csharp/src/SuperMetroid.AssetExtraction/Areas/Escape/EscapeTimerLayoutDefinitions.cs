@@ -48,12 +48,4 @@ public static partial class EscapeTimerLayoutDefinitions
         [EscapeTimerGlyph.Digit9] = 9,
     };
 
-    /// <summary>The JSON key of each anchor, whose coordinates are pixel offsets from the live timer origin.</summary>
-    internal static readonly IReadOnlyDictionary<EscapeTimerAnchor, string> AnchorNames = new Dictionary<EscapeTimerAnchor, string>
-    {
-        [EscapeTimerAnchor.Label] = "Label",
-        [EscapeTimerAnchor.Minutes] = "Minutes",
-        [EscapeTimerAnchor.Seconds] = "Seconds",
-        [EscapeTimerAnchor.Centiseconds] = "Centiseconds",
-    };
 }

@@ -21,6 +21,4 @@ public static partial class IntroEyeTilemapFormat
     internal static IReadOnlyList<IntroEyeFrame> Eyes { get; } =
         [IntroEyeFrame.Open, IntroEyeFrame.HalfOpen, IntroEyeFrame.Closed, IntroEyeFrame.Deadpan];
 
-    /// <summary>The document's identity of the drawing of <paramref name="eye"/>, spelled from its written key.</summary>
-    internal static string FrameId(IntroEyeFrame eye) => $"eye-{IntroEyeFrameKeys.Written.Of(eye)}";
 }
