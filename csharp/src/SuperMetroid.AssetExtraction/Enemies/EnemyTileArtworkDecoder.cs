@@ -74,7 +74,7 @@ internal static partial class EnemyTileArtworkDecoder
                 DraygonBg2Frames = EnemyBg2FrameExtractor.Decode(bus, DraygonBg2FrameDefinitions.Frames, DraygonBg2FrameDefinitions.MaximumComponents, "Draygon"),
                 DraygonColors = DraygonColorExtractor.Decode(bus),
                 KraidBackground = KraidBackground(bus),
-                KraidColors = KraidColorFile.Compile(KraidColors(bus)),
+                KraidColors = KraidColors(bus),
                 MotherBrainBodyBg2Frames = EnemyBg2FrameExtractor.Decode(bus, MotherBrainBodyBg2FrameDefinitions.Frames, MotherBrainBodyBg2FrameDefinitions.MaximumComponents, "Mother Brain body", allowMixedOam: true),
                 MotherBrainCorpse = Page(bus, MotherBrainSourceDefinitions.Corpse.Characters, MotherBrainCorpseSheet.ByteCount),
                 MotherBrainEscapeText = Page(bus, EscapeSourceDefinitions.TextCharacters, EscapeTextSheetFormat.ByteCount),
@@ -144,7 +144,7 @@ internal static partial class EnemyTileArtworkDecoder
             GunshipLiftoff = GunshipLiftoff(bus), ProjectileSpritemaps = EnemyProjectileSpritemapFiles.Decode(bus),
             MagdollitePaletteCycle = MagdollitePaletteCycleExtractor.Decode(bus), WorkRobotPaletteCycle = WorkRobotPaletteCycleExtractor.Decode(bus),
             ChozoAndTubeColors = ChozoAndTubeColorExtractor.Decode(bus), DachoraColors = DachoraColorExtractor.Decode(bus),
-            AuxiliaryColors = EnemyAuxiliaryColorFiles.Decode(bus),
+            AuxiliaryColors = EnemyAuxiliaryColorExtractor.Decode(bus),
         };
     }
 
@@ -157,16 +157,16 @@ internal static partial class EnemyTileArtworkDecoder
             throw new InvalidDataException($"Enemy tile sheet '{key}' tile size differs from retail.");
         RoomCharacterAtlas page = Page(bus, RoomEnemyDefinitionImporter.TileDataSourceAt(bus, headerWord), byteCount);
         byte[] nativeColors = RomDataReader.ReadFixedBank(bus, RoomEnemyDefinitionImporter.PaletteAddressAt(bus, headerWord),
-            EnemyPaletteSheetFile.ColorCount * sizeof(ushort));
-        var colors = new PaletteRgb5[EnemyPaletteSheetFile.ColorCount];
+            EnemyPaletteSheet.ColorCount * sizeof(ushort));
+        var colors = new RgbColor[EnemyPaletteSheet.ColorCount];
         for (int color = 0; color < colors.Length; color++)
         {
             int word = BinaryPrimitives.ReadUInt16LittleEndian(nativeColors.AsSpan(color * 2));
             if (!ColourWordCodec.IsColorWord(checked((ushort)word)))
                 throw new InvalidDataException($"Enemy ${headerWord:X4} palette has an unrepresentable high bit.");
-            colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
+            colors[color] = RgbColor.FromWordIgnoringTopBit(word);
         }
-        return (page, EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument { Version = 1, Colors = colors }));
+        return (page, new EnemyPaletteSheet(colors));
     }
 
     /// <summary>Checks the graphics definitions are the retail ones, by their header pointers.</summary>
@@ -241,12 +241,16 @@ internal static partial class EnemyTileArtworkDecoder
     /// <summary>Kraid's BG2 body tilemaps, his heads' tilemaps and his room's background characters.</summary>
     private static KraidBackgroundArtwork KraidBackground(ISnesAddressSpace bus)
     {
-        RoomBackgroundTilemapAtlas Body(int source) => RoomBackgroundTilemapAtlas.Compile(
-            RoomBackgroundTilemapExtractor.Document(RomDataReader.Decompress(bus, source, KraidWorkingMapDefinitions.SourceTilemapBytes)),
-            KraidWorkingMapDefinitions.SourceTilemapBytes);
+        RoomBackgroundTilemapAtlas Body(int source)
+        {
+            byte[] native = RomDataReader.Decompress(bus, source, KraidWorkingMapDefinitions.SourceTilemapBytes);
+            if (native.Length != KraidWorkingMapDefinitions.SourceTilemapBytes)
+                throw new InvalidDataException($"Kraid's body tilemap at ${source:X6} is not {KraidWorkingMapDefinitions.SourceTilemapBytes} bytes.");
+            return RoomBackgroundTilemapExtractor.Decode(native);
+        }
         var heads = new Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas>();
         foreach (KraidHeadFrame head in KraidHeadTilemapFormat.HeadsByMouthStage)
-            heads.Add(head, KraidHeadTilemapFiles.Decode(RomDataReader.ReadFixedBank(bus,
+            heads.Add(head, KraidHeadTilemapAtlas.Decode(RomDataReader.ReadFixedBank(bus,
                 KraidSourceDefinitions.CodeBank | KraidHeadArtworkDefinitions.Address(head),
                 KraidWorkingMapDefinitions.HeadImageCells * sizeof(ushort))));
         return new KraidBackgroundArtwork(Body(KraidSourceDefinitions.UpperBodyTilemap), Body(KraidSourceDefinitions.LowerBodyTilemap), heads,
@@ -254,29 +258,28 @@ internal static partial class EnemyTileArtworkDecoder
     }
 
     /// <summary>Kraid's five colour sources.</summary>
-    internal static KraidColorDocument KraidColors(ISnesAddressSpace bus) => new()
+    internal static KraidColorCatalog KraidColors(ISnesAddressSpace bus) => new(new Dictionary<KraidPaletteSource, RgbColor[]>
     {
-        Version = KraidColorFormat.Version,
-        RoomBackdrop = KraidColorRows(bus, KraidPaletteSource.RoomBackdrop),
-        InitialTarget = KraidColorRows(bus, KraidPaletteSource.InitialTarget),
-        Health = KraidColorRows(bus, KraidPaletteSource.Health),
-        Secondary = KraidColorRows(bus, KraidPaletteSource.Secondary),
-        DeathArm = KraidColorRows(bus, KraidPaletteSource.DeathArm),
-    };
+        [KraidPaletteSource.RoomBackdrop] = KraidColorRows(bus, KraidPaletteSource.RoomBackdrop),
+        [KraidPaletteSource.InitialTarget] = KraidColorRows(bus, KraidPaletteSource.InitialTarget),
+        [KraidPaletteSource.Health] = KraidColorRows(bus, KraidPaletteSource.Health),
+        [KraidPaletteSource.Secondary] = KraidColorRows(bus, KraidPaletteSource.Secondary),
+        [KraidPaletteSource.DeathArm] = KraidColorRows(bus, KraidPaletteSource.DeathArm),
+    });
 
     /// <summary>The colours of one of Kraid's sources.</summary>
     /// <exception cref="InvalidDataException">A colour has its top bit set.</exception>
-    private static PaletteRgb5[] KraidColorRows(ISnesAddressSpace bus, KraidPaletteSource source)
+    private static RgbColor[] KraidColorRows(ISnesAddressSpace bus, KraidPaletteSource source)
     {
         int count = KraidPalettes.ColorCount(source);
         byte[] native = RomDataReader.ReadFixedBank(bus, KraidPaletteSources.SourceAddress(source), count * sizeof(ushort));
-        var colors = new PaletteRgb5[count];
+        var colors = new RgbColor[count];
         for (int index = 0; index < count; index++)
         {
             int word = BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(index * 2));
             if (!ColourWordCodec.IsColorWord(checked((ushort)word)))
                 throw new InvalidDataException($"Kraid {source} color {index} has an unrepresentable high bit.");
-            colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
+            colors[index] = RgbColor.FromWordIgnoringTopBit(word);
         }
         return colors;
     }
