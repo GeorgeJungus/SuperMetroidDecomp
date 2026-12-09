@@ -90,9 +90,6 @@ public partial class Swooper : Enemy
     /// <summary>How far below it its flames lie, in pixels.</summary>
     public int FlamesBelow { get; private set; }
 
-    /// <summary>The offset its pictures are drawn at, which its flames' are drawn at too.</summary>
-    public Vector2I PictureOffset => Visual?.PictureOffset ?? Vector2I.Zero;
-
     /// <inheritdoc/>
     protected override void OnEnterRoom() => Play("idle");
 

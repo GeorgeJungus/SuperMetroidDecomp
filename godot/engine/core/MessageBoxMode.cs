@@ -136,9 +136,6 @@ public partial class MessageBoxMode : GameMode
     /// <inheritdoc/>
     public override GameMode? Keeps => _returnsTo;
 
-    /// <summary>The name of the message being shown.</summary>
-    public string Message => _message;
-
     /// <inheritdoc/>
     protected override void Enter()
     {

@@ -9,22 +9,6 @@ namespace Engine.Ui;
 /// </summary>
 public partial class ChoiceList : VBoxContainer
 {
-    /// <summary>What a step of the list came to.</summary>
-    public enum Outcome
-    {
-        /// <summary>Nothing happened.</summary>
-        Nothing,
-
-        /// <summary>The mark moved.</summary>
-        Moved,
-
-        /// <summary>The marked line was confirmed.</summary>
-        Confirmed,
-
-        /// <summary>The list was cancelled.</summary>
-        Cancelled,
-    }
-
     private readonly List<PixelText> _labels = [];
     private IReadOnlyList<string> _lines = [];
 
@@ -41,9 +25,6 @@ public partial class ChoiceList : VBoxContainer
 
     /// <summary>Which line is marked, counted from nought.</summary>
     public int Chosen { get; private set; }
-
-    /// <summary>How many lines there are.</summary>
-    public int Count => _lines.Count;
 
     /// <summary>Shows these lines, with the mark on the line numbered <paramref name="chosen"/>.</summary>
     public void Present(IReadOnlyList<string> lines, int chosen = 0)
@@ -65,33 +46,6 @@ public partial class ChoiceList : VBoxContainer
             AddChild(label);
         }
 
-        ShowLines();
-    }
-
-    /// <summary>Plays one update of input on the list and says what it came to.</summary>
-    public Outcome Step(GameInput input)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        if (_lines.Count == 0)
-            throw new InvalidOperationException("The list has been given no lines to choose from.");
-        if (input.WasPressed(GameAction.Confirm))
-            return Outcome.Confirmed;
-        if (input.WasPressed(GameAction.Cancel))
-            return Outcome.Cancelled;
-        int move = input.WasPressed(GameAction.MenuDown) ? 1 : input.WasPressed(GameAction.MenuUp) ? -1 : 0;
-        if (move == 0)
-            return Outcome.Nothing;
-        Chosen = (Chosen + move + _lines.Count) % _lines.Count;
-        ShowLines();
-        return Outcome.Moved;
-    }
-
-    /// <summary>Moves the mark so many lines down, or up when negative, round the list's ends.</summary>
-    public void Move(int by)
-    {
-        if (_lines.Count == 0)
-            throw new InvalidOperationException("The list has been given no lines to choose from.");
-        Chosen = (((Chosen + by) % _lines.Count) + _lines.Count) % _lines.Count;
         ShowLines();
     }
 

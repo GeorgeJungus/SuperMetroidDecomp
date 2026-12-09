@@ -15,7 +15,7 @@ public partial class Effect : Node2D, IRoomEntity, Ui.IRecoloured, ILeavesInPlac
 {
     /// <summary>
     /// What it leaves in the place it holds among the room's: one that holds the place for an enemy
-    /// (<see cref="HoldingPlaceFor"/>) leaves where the enemy is and the speed it has; one whose leaver gave it a
+    /// (<c>HoldingPlaceFor</c>) leaves where the enemy is and the speed it has; one whose leaver gave it a
     /// speed to leave (<see cref="SpeedLeftInPlace"/>) leaves that where it is; any other, null, leaves where it is
     /// with the speed it found there.
     /// </summary>
@@ -120,19 +120,6 @@ public partial class Effect : Node2D, IRoomEntity, Ui.IRecoloured, ILeavesInPlac
 
     /// <summary>What it does first on each of its turns, for a place held for something that acts then; none for any other.</summary>
     private Action? _onTurn;
-
-    /// <summary>
-    /// Something that shows nothing and holds one of the room's places for <paramref name="enemy"/>, an enemy the
-    /// game counts among what its enemies launch, until whoever made it takes it out of the room. What it leaves in
-    /// the place as it goes, or as the room is left, is where the enemy is and the speed it has.
-    /// </summary>
-    public static Effect HoldingPlaceFor(Enemy enemy)
-    {
-        ArgumentNullException.ThrowIfNull(enemy);
-        Effect holder = HoldingPlace(enemy.Position);
-        holder._standsFor = enemy;
-        return holder;
-    }
 
     /// <inheritdoc/>
     public new PixelPosition Position { get; set; }

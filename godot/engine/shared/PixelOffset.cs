@@ -13,7 +13,5 @@ public readonly record struct PixelOffset(Pixels X, Pixels Y)
 
     public static PixelOffset operator +(PixelOffset left, PixelOffset right) => new(left.X + right.X, left.Y + right.Y);
 
-    public static PixelOffset operator -(PixelOffset left, PixelOffset right) => new(left.X - right.X, left.Y - right.Y);
-
     public static PixelOffset operator -(PixelOffset value) => new(-value.X, -value.Y);
 }

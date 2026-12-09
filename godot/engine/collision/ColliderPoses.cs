@@ -55,9 +55,6 @@ public sealed class ColliderPoses
         return poses;
     }
 
-    /// <summary>Whether there is a pose named <paramref name="name"/>.</summary>
-    public bool Has(string name) => _poses.ContainsKey(name);
-
     /// <summary>Switches off every collider any pose names: the thing has no pose yet, or is in none.</summary>
     public void TakeNone()
     {

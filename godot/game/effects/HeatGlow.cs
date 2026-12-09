@@ -31,7 +31,6 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
     private static readonly StringName GainUniform = "gain";
     private static readonly StringName WayUniform = "way";
 
-
     /// <summary>How strongly a glowing pixel shines on itself, added over the tile it is.</summary>
     private const float Glow = 0.55f;
 
@@ -60,7 +59,6 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
     /// </summary>
     [Export]
     public bool GlowsRedAsShown { get; set; }
-
 
     /// <inheritdoc/>
     [Export]
@@ -466,16 +464,13 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
 
     /// <summary>
     /// The light of a glow: what glows, both parts, softened on the graphics card in two passes, across then down
-    /// (a bell's falloff some <see cref="Reach"/> pixels about each glowing pixel), brightened as so few pixels glow, and
+    /// (a bell's falloff some <c>Reach</c> pixels about each glowing pixel), brightened as so few pixels glow, and
     /// drawn again only when what glows changes. Each softening finished is read back into the picture its light holds
     /// (<see cref="Light"/>): a light handed a viewport's picture held its frame 17 to 120 ms each time (#4326), one
     /// handed a picture of its own a fraction of a millisecond, and the reading back takes one to four.
     /// </summary>
     private sealed class Baked
     {
-        /// <summary>How far, in pixels, the softening reaches each way: three spreads of its bell.</summary>
-        private const int Reach = 42;
-
         /// <summary>How much brighter than the glowing pixels' own colours their softened light is laid down, as so few pixels glow.</summary>
         private const float Gain = 4f;
 

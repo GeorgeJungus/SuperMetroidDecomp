@@ -57,9 +57,6 @@ public sealed class GameSession
         Light.DrawWhile(KeepsPlay(Mode));
     }
 
-    /// <summary>The picture the game is drawn into, which the window shows as it is or through a filter.</summary>
-    public GamePicture Picture => _host;
-
     /// <summary>Whether <paramref name="mode"/> is play, or keeps play beneath it.</summary>
     private static bool KeepsPlay(GameMode mode) => Kept(mode).Any(kept => kept is PlayingMode);
 

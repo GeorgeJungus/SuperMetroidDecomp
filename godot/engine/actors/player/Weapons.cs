@@ -167,19 +167,6 @@ public sealed class Weapons
         (_weapons.FirstOrDefault(weapon => weapon.Pool == pool) ?? throw new InvalidOperationException($"No weapon shares the pool \"{pool}\".")).MaxLive;
 
     /// <summary>
-    /// Has a projectile that no weapon fired hold one place of <paramref name="pool"/>, until it has ended and what it
-    /// left is gone: what a game launches for the player by itself and counts among their shots.
-    /// </summary>
-    public void HoldPlace(string pool, Projectile projectile)
-    {
-        ArgumentNullException.ThrowIfNull(projectile);
-        var alone = new Held(pool, 1, FreePlaces(pool, 1));
-        alone.Shots.Add(projectile);
-        KeepWhatIsLeft(alone, projectile);
-        _held.Add(alone);
-    }
-
-    /// <summary>
     /// Has a projectile that no weapon fired take a numbered place of <paramref name="pool"/> over, the places
     /// counted from nought: whatever holds the place, shots still flying and what shots left alike, is taken out of
     /// <paramref name="room"/> with no ending of its own, and the projectile holds the place until it has ended and

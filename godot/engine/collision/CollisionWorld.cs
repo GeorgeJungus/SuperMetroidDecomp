@@ -101,8 +101,4 @@ public sealed class CollisionWorld
 
         return found;
     }
-
-    /// <summary>The enabled colliders of <paramref name="role"/> belonging to <paramref name="owner"/>, in registration order.</summary>
-    public IReadOnlyList<Collider> Of(ICollisionOwner owner, ColliderRole role) =>
-        _colliders.Where(collider => collider.Enabled && collider.Role == role && ReferenceEquals(collider.CollisionOwner, owner)).ToList();
 }

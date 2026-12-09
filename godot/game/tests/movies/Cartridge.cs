@@ -25,10 +25,7 @@ public static class Cartridge
     public const int Room = 0x079b;
 
     /// <summary>The view's left edge: its part of a pixel, then its whole pixels; and the same of its top edge.</summary>
-    public const int ViewXPart = 0x090f, ViewX = 0x0911, ViewYPart = 0x0913, ViewY = 0x0915;
-
-    /// <summary>The escape's time left.</summary>
-    public const int EscapeTime = 0x0943;
+    public const int ViewX = 0x0911, ViewY = 0x0915;
 
     /// <summary>What kind of moment it is: the title, play, a pause, a door, a message and the rest.</summary>
     public const int GameState = 0x0998;
@@ -45,7 +42,7 @@ public static class Cartridge
     public const int SamusX = 0x0af6, SamusXPart = 0x0af8, SamusY = 0x0afa, SamusYPart = 0x0afc;
 
     /// <summary>The enemies' places in the cartridge's list: where the first begins, how far apart they lie, how many there are, and how much of each a record keeps.</summary>
-    public const int Enemies = 0x0f78, EnemyStride = 64, EnemyPlaces = 32, EnemyCellsKept = 0x1e;
+    public const int Enemies = 0x0f78, EnemyStride = 64, EnemyPlaces = 32;
 
     /// <summary>Within an enemy's place: its kind (nought for an empty place), where it is, and its health.</summary>
     public const int EnemyKind = 0x00, EnemyX = 0x02, EnemyXPart = 0x04, EnemyY = 0x06, EnemyYPart = 0x08, EnemyHealth = 0x14;
@@ -167,7 +164,4 @@ public static class Cartridge
 
     /// <summary>The controller's R button, as the movie's controller word has it.</summary>
     public const int RButton = 0x0010;
-
-    /// <summary>What enemies have launched: each one's kind (nought for an empty place), and where it is; and how many places there are.</summary>
-    public const int LaunchedKinds = 0x1997, LaunchedX = 0x1a4b, LaunchedY = 0x1a93, LaunchedPlaces = 18;
 }

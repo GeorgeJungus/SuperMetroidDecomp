@@ -9,11 +9,6 @@ public sealed class GameClock
     private readonly long _period;
     private readonly int _shortPeriod;
 
-    /// <summary>A clock whose counts never come round again.</summary>
-    public GameClock()
-    {
-    }
-
     /// <summary>
     /// A clock whose count comes round to zero after <paramref name="period"/> updates, and whose short count after
     /// <paramref name="shortPeriod"/>; nothing for either means it never does.
