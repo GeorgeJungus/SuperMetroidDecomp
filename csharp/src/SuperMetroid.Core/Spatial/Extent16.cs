@@ -30,9 +30,6 @@ public readonly partial record struct Extent16<TSpace>
     /// <summary>No extent.</summary>
     public static Extent16<TSpace> Zero => default;
 
-    /// <summary>Replaces the Y extent with a size that must already lie in 0 through 65535.</summary>
-    public Extent16<TSpace> WithY(int y) => this with { Y = checked((ushort)y) };
-
     /// <summary>The number of cells in a row-major grid of this size.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int Area => X * Y;

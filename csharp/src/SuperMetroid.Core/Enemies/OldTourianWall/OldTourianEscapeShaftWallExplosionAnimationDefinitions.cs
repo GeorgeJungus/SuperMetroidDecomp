@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies.OldTourianWall;
 
 /// <summary>
 /// Where the old Tourian escape shaft's fake wall explodes, whose animation
-/// <see cref="OldTourianWallExplosionAnimation"/> plays its six small-explosion pictures.
+/// <see cref="OldTourianWallExplosionAnimations"/> plays its six small-explosion pictures.
 /// </summary>
 internal static partial class OldTourianEscapeShaftWallExplosionAnimationDefinitions
 {

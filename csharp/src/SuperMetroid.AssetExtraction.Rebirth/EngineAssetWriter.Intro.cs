@@ -333,12 +333,12 @@ public sealed partial class EngineAssetWriter
 
         EngineSheetPictures shell = _sheets.CutSprites(
             _tree, SpriteSheetId.IntroSprites, folder + "/shell",
-            IntroEggEffectDefinitions.ShellFragments.Select(fragment => CinematicSpriteSheet.FrameName(
+            IntroEggEffectDefinitions.ShellFragments.Select(fragment => CinematicSpriteFrames.FrameName(
                 CinematicSpriteFamily.IntroEggEffect, ShellPose(fragment))),
             drawn.Key);
         var pieces = new JsonArray();
         foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
-            pieces.Add(shell.Of(CinematicSpriteSheet.FrameName(CinematicSpriteFamily.IntroEggEffect, ShellPose(fragment))));
+            pieces.Add(shell.Of(CinematicSpriteFrames.FrameName(CinematicSpriteFamily.IntroEggEffect, ShellPose(fragment))));
 
         string slime = folder + "/slime.json", splash = folder + "/slime_splash.json";
         _tree.WriteData(slime, SpriteTimeline(

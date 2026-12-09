@@ -14,9 +14,6 @@ internal sealed partial record MotherBrainDeathExplosionGroup(
     Offset16<RoomPixels> Third,
     Offset16<RoomPixels> Fourth)
 {
-    /// <summary>The positions a smoky burst explodes at, in the order it spawns them.</summary>
-    internal IReadOnlyList<Offset16<RoomPixels>> Smoky => [First, Second];
-
     /// <summary>The positions a mixed burst explodes at, in the order it spawns them.</summary>
     internal IReadOnlyList<Offset16<RoomPixels>> Mixed => [First, Second, Third, Fourth];
 }

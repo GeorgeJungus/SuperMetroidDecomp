@@ -61,11 +61,10 @@ def samus_step(door: legacy.Door) -> float:
     return whole + (numerator * 256 // denominator) / 256
 # How far above Samus the view's top makes for, by the name of a room's camera lead: while she moves any way but up,
 # and while she moves up.
-CAMERA_LEADS = {name: (int(falling), int(rising)) for name, falling, rising in re.findall(
-    r'RoomCameraLead (\w+) \{ get; \} = new\((\d+), (\d+)\);', legacy.read('Rooms', 'RoomCameraLeads.cs'))}
+CAMERA_LEADS = legacy.camera_leads()
 # How far from the view's left edge Samus is kept while she faces right, and while she faces left: the middle of the
 # view, less and more the old lead.
-_LEAD = int(re.search(r'NormalTrackingLead = (\d+);', legacy.read('Rooms', 'Scrolling', 'HorizontalCameraTargetDefinitions.cs')).group(1))
+_LEAD = legacy.horizontal_tracking_lead()
 PLAYER_IN_VIEW = (SCREEN // 2 - _LEAD, SCREEN // 2 + _LEAD)
 
 # How far inside a room, from the door's blocks, someone who arrives through the door is put, and how far above the
@@ -91,11 +90,10 @@ LAVAQUAKE_START = 0.5
 
 # Lava's bubbling: the liquid's moves between one bubbling and the next, and the sounds the number's lowest three
 # digits take in turn (LavaAcidWaveDefinitions: AmbientSoundPeriod, AmbientSound).
-_BUBBLING = legacy.read('Fx', 'LavaAcidWaveDefinitions.cs')
+_BUBBLING = legacy.lava_bubbling()
 LAVA_BUBBLING = {
-    'interval': int(re.search(r'AmbientSoundPeriod = (\d+);', _BUBBLING).group(1)),
-    'sounds': ['enemy_' + enemies.snake(name) for name in re.findall(
-        r'EnemySound\.(\w+)', re.search(r'AmbientSound = .*?InTurn\((.*?)\);', _BUBBLING, re.S).group(1))],
+    'interval': _BUBBLING['interval'],
+    'sounds': ['enemy_' + enemies.snake(name) for name in _BUBBLING['sounds']],
 }
 CHOZO_ACID_FALL = 0.25
 CHOZO_ACID_DELAY = 32
@@ -641,11 +639,10 @@ class Generator:
             self.room_doors[key] = doors
         # Mother Brain's way out is a door her death makes: her room's level has no blocks for it until then. It lies
         # in the wall until the patch of her death opens it.
-        death = legacy.read('Bosses', 'MotherBrain', 'MotherBrainDeathDefinitions.cs')
-        door_x, door_y = (int(part) for part in re.search(r'EscapeDoorBlock = new\((\d+), (\d+)\)', death).groups())
-        door_setup = re.search(r'EscapeDoorSetup = new\(\s*\[(.*?)\]\);', legacy.read('Bosses', 'MotherBrain', 'MotherBrainRoomMutationDefinitions.cs'), re.S)
-        door_blocks = len(re.findall(r'new\(new\(0, \d+\)', door_setup.group(1)))
-        escape_door = re.search(r'EscapeDoor = TourianDoorDefinitions\.(\w+);', death).group(1)
+        escape = legacy.mother_brain_escape_door()
+        door_x, door_y = escape['block']
+        door_blocks = escape['blocks']
+        escape_door = escape['door']
         self.room_doors[self.by_name['MotherBrain']][escape_door] = (door_x * BLOCK, door_y * BLOCK, BLOCK, door_blocks * BLOCK)
         self.doors_made_later.setdefault(self.by_name['MotherBrain'], set()).add(escape_door)
 
@@ -759,16 +756,15 @@ class Generator:
         if boss.boss == 'spore_spawn':
             extras.append(enemies.Placed(boss.scene, 'SporeSpawnHusk', {'Husk': 'true'}, at=boss.at, only_when=defeated))
             # Until it dies the view is kept from rising above its chamber: the old code's lowest place for the view's top.
-            lowest = int(re.search(r'LowestCameraY = (\d+);', legacy.read('Bosses', 'SporeSpawn', 'SporeSpawnArenaDefinitions.cs')).group(1))
+            lowest = legacy.spore_spawn_lowest_camera_y()
             above = enemies.Placed('res://engine/world/ViewFloor.cs', 'AboveSporeSpawn', {}, at=(0, lowest), enemy=False,
                                    only_when=ctx.none_of([defeated]))
             links[id(boss)]['ArenaView'] = above
             extras.append(above)
         if boss.boss == 'crocomire':
             # A room where it has been beaten shows its skeleton where the old code lays it.
-            at = re.search(r'CorpsePosition = new\((\d+), (\d+)\);', legacy.read('Bosses', 'Crocomire', 'CrocomireArenaDefinitions.cs'))
             extras.append(enemies.Placed(boss.scene, 'CrocomireSkeleton', {'Corpse': 'true'},
-                                         at=(int(at.group(1)), int(at.group(2))), only_when=defeated))
+                                         at=legacy.crocomire_corpse(), only_when=defeated))
         if boss.boss == 'kraid':
             # A room where it has been beaten places the same scene as what is left of it: sunk and never seen, it
             # takes its sinking's last steps over each time the room is entered, as the old Kraid's body does in its
@@ -777,12 +773,8 @@ class Generator:
                 'Sunk': 'true', 'VictoryMusic': boss.properties['VictoryMusic']}, at=boss.at, only_when=defeated))
             # The old Kraid sets its room's screens as it is set up, and again as it has grown. Each screen it changes
             # is a zone, told its first state as the room is set up and opened by Kraid as it grows.
-            cameras = legacy.read('Bosses', 'Kraid', 'KraidCameraDefinitions.cs')
-
-            def screens(name: str) -> dict[tuple[int, int], str]:
-                listed = re.search(name + r' =\s*\[(.*?)\];', cameras, re.S).group(1)
-                return {(int(x), int(y)): state for x, y, state in re.findall(r'new\(new\((\d+), (\d+)\), RoomScrollState\.(\w+)\)', listed)}
-            before, after = screens('InitialScrolls'), screens('GrownScrolls')
+            scrolls = legacy.kraid_scrolls()
+            before, after = scrolls['initial'], scrolls['grown']
             told = []
             for (x, y), state in before.items():
                 if after[(x, y)] == 'Closed':
@@ -1001,31 +993,24 @@ class Generator:
                 if placed.boss == 'botwoon':
                     # The old wall, as it begins to fall, opens the screens it kept the view from; a room where
                     # Botwoon has been beaten never shuts them.
-                    walls = legacy.read('Bosses', 'Botwoon', 'BotwoonWallMutationDefinitions.cs')
-                    opened = re.search(r'OpenedScrollCells \{ get; \} = \[(.*?)\];', walls).group(1)
-                    zones = [by_name[f'Screen{x}x{y}'] for x, y in re.findall(r'new\((\d+), (\d+)\)', opened) if f'Screen{x}x{y}' in by_name]
+                    opened = legacy.botwoon_opened_screens()
+                    zones = [by_name[f'Screen{x}x{y}'] for x, y in opened if f'Screen{x}x{y}' in by_name]
                     for zone in zones:
                         zone.properties['OpensTo'] = str(camera.STATES.index('OpenAlignedToTop'))
                     # A room where Botwoon has been beaten has them open from the start.
-                    for x, y in re.findall(r'new\((\d+), (\d+)\)', opened):
+                    for x, y in opened:
                         things.append(enemies.Placed(camera.ZONE, f'BotwoonOpened{x}x{y}', {
                             'ToldAtSetup': enemies.quoted(camera.WORDS['OpenAlignedToTop'])},
-                            at=(int(x) * SCREEN, int(y) * SCREEN), enemy=False, only_when=ctx.fact('botwoon_defeated')))
+                            at=(x * SCREEN, y * SCREEN), enemy=False, only_when=ctx.fact('botwoon_defeated')))
                     links[id(placed)]['ToldWhenWallFalls'] = zones
             for placed in things:
                 if placed.chozo == 'WreckedShip':
                     # The old statue opens screens of its room to the view as its hand takes her, and shuts and opens
                     # others as it frees her (ChozoStatueBehavior.WakeWreckedShipStatue, FinishWreckedShipChozoSequence).
-                    statue = legacy.read('Enemies', 'Chozo', 'ChozoStatueRoomDefinitions.cs')
+                    statue = legacy.chozo_statue_screens()
 
                     def statue_screens(*listed: str) -> list[enemies.Placed]:
-                        found = []
-                        for name in listed:
-                            screens = re.search(name + r' = (?:\[(.*?)\]|(new\(\d+, \d+\)));', statue)
-                            if screens is None:
-                                raise ValueError(f'The old Chozo statue has no screens named {name}.')
-                            found.extend(by_name[f'Screen{x}x{y}'] for x, y in re.findall(r'new\((\d+), (\d+)\)', screens.group(1) or screens.group(2)))
-                        return found
+                        return [by_name[f'Screen{x}x{y}'] for name in listed for x, y in statue[name]]
                     links[id(placed)]['OpenedAsItTakesHer'] = statue_screens('WakingOpenScreens')
                     links[id(placed)]['OpenedToTopAsItTakesHer'] = statue_screens('WakingTopAlignedScreens')
                     links[id(placed)]['ShutAsItFreesHer'] = statue_screens('ReleaseClosedScreens', 'ReleaseClosedLastScreen')
@@ -1033,30 +1018,22 @@ class Generator:
             for placed in list(things):
                 if placed.name == 'BabyMetroid':
                     # The old one shuts two of its room's screens to the view as it wakes, and opens them once it has fed.
-                    fight = legacy.read('Bosses', 'MotherBrain', 'BabyMetroidFightDefinitions.cs')
-                    shut = re.search(r'ClosingScreens \{ get; \} = \[(.*?)\];', fight).group(1)
                     zones = [enemies.Placed(camera.ZONE, f'BabyMetroidScreen{x}x{y}', {'OpensTo': str(camera.STATES.index('OpenAlignedToTop'))},
-                                            at=(int(x) * SCREEN, int(y) * SCREEN), enemy=False)
-                             for x, y in re.findall(r'new\((\d+), (\d+)\)', shut)]
+                                            at=(x * SCREEN, y * SCREEN), enemy=False)
+                             for x, y in legacy.baby_metroid_closing_screens()]
                     things.extend(zones)
                     links[id(placed)]['ToldOfRoom'] = zones
                 if placed.boss == 'mother_brain':
                     alive = ctx.none_of([ctx.fact('mother_brain_defeated')])
                     # The turrets of her room, which the old Mother Brain sets up with herself.
-                    turrets = legacy.read('Bosses', 'MotherBrain', 'MotherBrainTurretDefinitions.cs')
-                    ways = re.findall(r'MotherBrainTurretDirection\.(\w+)', re.search(r'Ring = new\((.*?)\);', turrets, re.S).group(1))
-                    listed = re.search(r'Turrets \{ get; \} =\s*\[(.*?)\];', turrets, re.S).group(1)
-                    way = r'MotherBrainTurretDirection\.(\w+)'
-                    found = re.findall(r'new\(new\((\d+), (\d+)\), ' + way + ', ' + way + ', ' + way + r'\)', listed)
-                    if len(found) != listed.count('new(new('):
-                        raise ValueError('Not every turret of Mother Brain\'s room could be read.')
-                    for number, (x, y, starts, first, last) in enumerate(found, 1):
+                    turrets = legacy.mother_brain_turrets()
+                    ways = turrets['ways']
+                    for number, (x, y, starts, first, last) in enumerate(turrets['turrets'], 1):
                         things.append(enemies.Placed('res://game/bosses/mother_brain/mother_brain_turret.tscn', f'Turret{number}', {
                             'StartsPointing': str(ways.index(starts)), 'Sweep': f'Vector2i({ways.index(first)}, {ways.index(last)})',
-                            'AlwaysActive': 'true'}, at=(int(x), int(y)), only_when=alive))
+                            'AlwaysActive': 'true'}, at=(x, y), only_when=alive))
                     # The view is shut into her end of the room as Samus is held, once the way back is walled off.
-                    fight = legacy.read('Bosses', 'MotherBrain', 'MotherBrainFightDefinitions.cs')
-                    shut_x, shut_y = (int(part) for part in re.search(r'ArenaClosedScreen = new\((\d+), (\d+)\)', fight).groups())
+                    shut_x, shut_y = legacy.mother_brain_arena_closed_screen()
                     arena = enemies.Placed(camera.ZONE, f'MotherBrainScreen{shut_x}x{shut_y}', {},
                                            at=(shut_x * SCREEN, shut_y * SCREEN), enemy=False)
                     # The warning of her death is written out, with its second wording; she waits for it.
@@ -1065,8 +1042,7 @@ class Generator:
                     things.extend([arena, warning])
                     # Her death starts the escape's red flashes in her room, as the old one's does those of them that
                     # recolour the room's own pictures; each waits for her, and the red they show shines (#4341).
-                    death = legacy.read('Bosses', 'MotherBrain', 'MotherBrainThirdPhaseDeath.cs')
-                    flashes = [fx.colour_effect(name, ctx) for name in re.findall(r'EscapeColourEffectRequests\.Add\(ColourEffectId\.(\w+)\)', death)
+                    flashes = [fx.colour_effect(name, ctx) for name in legacy.mother_brain_escape_flashes()
                                if name in fx.ROOM_COLOUR_EFFECTS]
                     if not flashes:
                         raise ValueError("Mother Brain's death starts no red flash of the room's own pictures.")

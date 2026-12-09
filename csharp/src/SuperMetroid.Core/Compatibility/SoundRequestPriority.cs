@@ -29,9 +29,6 @@ public readonly partial record struct SoundRequestPriority
     /// <summary>Joins a queue holding at most five waiting requests: the usual priority.</summary>
     public static SoundRequestPriority Normal { get; } = new(6);
 
-    /// <summary>Joins a queue holding at most eight waiting requests.</summary>
-    public static SoundRequestPriority High { get; } = new(9);
-
     /// <summary>Joins any queue that is not full.</summary>
     public static SoundRequestPriority Essential { get; } = new(15);
 

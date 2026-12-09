@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 /// a shot that destroys it starts and the one touching Samus starts. Its spawner binds it to the projectile at spawn and
 /// starts the animation it chooses; the projectile engine then runs the projectile through it without naming any kind.
 /// <para>
-/// A behaviour handles the cues its kinds' animations publish by implementing <see cref="IEnemyProjectileCues{TCue}"/>
+/// A behaviour handles the cues its kinds' animations publish by implementing <c>IEnemyProjectileCues&lt;TCue&gt;</c>
 /// for each cue type they publish, or <see cref="IEnemyProjectileBranchingCues{TSegment, TCue}"/> where a cue continues
 /// the animation elsewhere; the engine handles the shared <see cref="EnemyProjectileCommonCue"/> for every kind.
 /// </para>

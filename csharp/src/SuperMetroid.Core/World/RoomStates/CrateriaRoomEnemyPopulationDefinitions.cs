@@ -52,7 +52,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(1216, 1264)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(960, 1264)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(712, 1264)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
-    ], 10);
+    ]);
 
     /// <summary>The enemy population of the Crateria Power Bombs room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CrateriaPowerBombs { get; } = new("CrateriaPowerBombs",
@@ -60,7 +60,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(136, 216)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(264, 216)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(376, 216)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Terminator room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Terminator { get; } = new("Terminator",
@@ -74,13 +74,13 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Zoomer, EnemyPlacing.At(new(519, 586)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Zoomer, EnemyPlacing.At(new(376, 560)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Zoomer, EnemyPlacing.At(new(664, 416)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 9);
+    ]);
 
     /// <summary>The enemy population of the Final Missile Bombway room once Zebes is awake.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition FinalMissileBombwayWhenZebesAwake { get; } = new("FinalMissileBombwayWhenZebesAwake", FinalMissileBombwayFaceBlocks, 0);
+    internal static PlacedRoomEnemyPopulationDefinition FinalMissileBombwayWhenZebesAwake { get; } = new("FinalMissileBombwayWhenZebesAwake", FinalMissileBombwayFaceBlocks);
 
     /// <summary>The enemy population of the Final Missile Bombway room in its default state.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition FinalMissileBombwayDefault { get; } = new("FinalMissileBombwayDefault", FinalMissileBombwayFaceBlocks, 0);
+    internal static PlacedRoomEnemyPopulationDefinition FinalMissileBombwayDefault { get; } = new("FinalMissileBombwayDefault", FinalMissileBombwayFaceBlocks);
 
     /// <summary>The enemy population of the Parlor room once Zebes is awake.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ParlorWhenZebesAwake { get; } = new("ParlorWhenZebesAwake",
@@ -101,7 +101,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Zoomer, EnemyPlacing.At(new(456, 632)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Zoomer, EnemyPlacing.At(new(385, 277)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Ripper, EnemyPlacing.At(new(941, 488)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new RipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(1), Direction: HorizontalDirection.Left)),
-    ], 16);
+    ]);
 
     /// <summary>The enemy population of the Flyway room while the Zebes timebomb is not set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition FlywayBeforeTimebomb { get; } = new("FlywayBeforeTimebomb",
@@ -118,7 +118,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Mellow, EnemyPlacing.At(new(400, 126)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Mellow, EnemyPlacing.At(new(383, 62)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Mellow, EnemyPlacing.At(new(450, 65)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Pit room once Samus has the Morph Ball and Missiles.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PitWithMorphBallAndMissiles { get; } = new("PitWithMorphBallAndMissiles",
@@ -128,7 +128,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateGreyWalking, EnemyPlacing.At(new(505, 112)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateGreyWalking, EnemyPlacing.At(new(376, 112)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Right, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateGreyWalking, EnemyPlacing.At(new(104, 128)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Right, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 32)),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Gauntlet Entrance room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GauntletEntrance { get; } = new("GauntletEntrance",
@@ -140,13 +140,13 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(570, 125)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Right)),
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(358, 119)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Left)),
         new(EnemyDefinitionId.YappingMaw, EnemyPlacing.At(new(264, 200)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new YappingMawSpawnSettings(ActivationDistance: 112, Attack: VerticalDirection.Up)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Bomb Torizo room while the Zebes timebomb is not set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BombTorizoBeforeTimebomb { get; } = new("BombTorizoBeforeTimebomb",
     [
         new(EnemyDefinitionId.BombTorizo, EnemyPlacing.At(new(219, 179)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Green Pirates Shaft room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GreenPiratesShaft { get; } = new("GreenPiratesShaft",
@@ -158,20 +158,20 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateGreenWalking, EnemyPlacing.At(new(150, 1552)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 24)),
         new(EnemyDefinitionId.Beetom, EnemyPlacing.At(new(184, 984)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Beetom, EnemyPlacing.At(new(72, 984)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Green Brinstar Elevator room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GreenBrinstarElevator { get; } = new("GreenBrinstarElevator",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 162)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Down, ArrivalY: 320)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Final Missile room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition FinalMissileDefault { get; } = new("FinalMissileDefault",
     [
         new(EnemyDefinitionId.MorphBallEye, EnemyPlacing.At(new(50, 120)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new MorphBallEyeMountSpawnSettings(Side: MorphBallEyeMountSide.Left)),
         new(EnemyDefinitionId.MorphBallEye, EnemyPlacing.At(new(50, 120)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new MorphBallEyeBodySpawnSettings(Facing: HorizontalDirection.Right)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Crateria Map room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition CrateriaMap { get; } = new("CrateriaMap");
@@ -184,7 +184,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
     [
         new(EnemyDefinitionId.PirateSilverNinja, EnemyPlacing.At(new(128, 2176)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, new NinjaSpacePirateSpawnSettings(StartPost: NinjaSpacePirateStartPost.Right, PostDistance: 0)),
         new(EnemyDefinitionId.PirateSilverNinja, EnemyPlacing.At(new(192, 2176)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, new NinjaSpacePirateSpawnSettings(StartPost: NinjaSpacePirateStartPost.Right, PostDistance: 0)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Crateria Save room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition CrateriaSave { get; } = new("CrateriaSave");
@@ -208,7 +208,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(273, 296)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(156), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(494, 535)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 4, InitialAngle: RotationAngle.FromSteps(240), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(278, 1721)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(188), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the West Ocean room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WestOcean { get; } = new("WestOcean",
@@ -220,7 +220,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(336, 216)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 0)),
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(904, 88)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 0)),
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(880, 352)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Right, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 0)),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Parlor room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ParlorDefault { get; } = new("ParlorDefault",
@@ -245,7 +245,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(317, 707)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(140), ActivationRadius: 64, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(269, 731)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 3, InitialAngle: RotationAngle.FromSteps(172), ActivationRadius: 128, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(421, 1248)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 4, InitialAngle: RotationAngle.FromSteps(232), ActivationRadius: 32, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Landing Site room while the Zebes timebomb is not set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LandingSiteBeforeTimebomb { get; } = new("LandingSiteBeforeTimebomb",
@@ -253,7 +253,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.ShipTop, EnemyPlacing.At(new(1152, 1144)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.ShipBottomEntrance, EnemyPlacing.At(new(1152, 1144)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new GunshipSpawnSettings(Part: GunshipBottomPiece.Hull)),
         new(EnemyDefinitionId.ShipBottomEntrance, EnemyPlacing.At(new(1152, 1144)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new GunshipSpawnSettings(Part: GunshipBottomPiece.EntrancePad)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Crateria Super room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CrateriaSuper { get; } = new("CrateriaSuper",
@@ -262,13 +262,13 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Boyon, EnemyPlacing.At(new(632, 1960)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new BoyonSpawnSettings(SpeedMultiplier: 8, JumpHeight: 64, TriggerDistance: 32)),
         new(EnemyDefinitionId.Boyon, EnemyPlacing.At(new(664, 1960)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new BoyonSpawnSettings(SpeedMultiplier: 8, JumpHeight: 64, TriggerDistance: 32)),
         new(EnemyDefinitionId.Boyon, EnemyPlacing.At(new(696, 1960)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new BoyonSpawnSettings(SpeedMultiplier: 8, JumpHeight: 64, TriggerDistance: 32)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Pre Bowling room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PreBowling { get; } = new("PreBowling",
     [
         new(EnemyDefinitionId.OrangeZoomer, EnemyPlacing.At(new(128, 72)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new OrangeZoomerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Climb room once Zebes is awake.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ClimbWhenZebesAwake { get; } = new("ClimbWhenZebesAwake",
@@ -284,7 +284,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateGreyWall, EnemyPlacing.At(new(464, 632)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WallSpacePirateSpawnSettings(Wall: HorizontalDirection.Right, LaserSpeed: PirateLaserSpeed.Slow, JumpSpeed: WallSpacePirateJumpSpeed.Slow, JumpSpan: 160)),
         new(EnemyDefinitionId.PirateGreyWall, EnemyPlacing.At(new(464, 1800)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WallSpacePirateSpawnSettings(Wall: HorizontalDirection.Right, LaserSpeed: PirateLaserSpeed.Slow, JumpSpeed: WallSpacePirateJumpSpeed.Slow, JumpSpan: 160)),
         new(EnemyDefinitionId.PirateGreyWall, EnemyPlacing.At(new(304, 1992)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WallSpacePirateSpawnSettings(Wall: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, JumpSpeed: WallSpacePirateJumpSpeed.Slow, JumpSpan: 160)),
-    ], 11);
+    ]);
 
     /// <summary>The enemy population of the Bowling Alley Path room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BowlingAlleyPath { get; } = new("BowlingAlleyPath",
@@ -295,20 +295,20 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(170, 93)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Left)),
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(233, 117)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Right)),
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(310, 99)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Left)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Red Brinstar Elevator room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition RedBrinstarElevator { get; } = new("RedBrinstarElevator",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 194)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Down, ArrivalY: 320)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Gauntlet Energy Tank room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GauntletEnergyTank { get; } = new("GauntletEnergyTank",
     [
         new(EnemyDefinitionId.YappingMaw, EnemyPlacing.At(new(136, 56)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new YappingMawSpawnSettings(ActivationDistance: 112, Attack: VerticalDirection.Down)),
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(136, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Pit room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PitDefault { get; } = new("PitDefault",
@@ -323,7 +323,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(189, 202)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 3, InitialAngle: RotationAngle.FromSteps(193), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(713, 166)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(240), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(716, 171)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 4, InitialAngle: RotationAngle.FromSteps(236), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Crab Maze room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CrabMaze { get; } = new("CrabMaze",
@@ -336,7 +336,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sciser, EnemyPlacing.At(new(280, 344)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sciser, EnemyPlacing.At(new(178, 440)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sciser, EnemyPlacing.At(new(680, 452)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixels(1))),
-    ], 8);
+    ]);
 
     /// <summary>The enemy population of the Crateria Tube room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition CrateriaTube { get; } = new("CrateriaTube");
@@ -346,19 +346,19 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
     [
         new(EnemyDefinitionId.Kago, EnemyPlacing.At(new(80, 832)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new KagoSpawnSettings(HitCount: 10)),
         new(EnemyDefinitionId.Kago, EnemyPlacing.At(new(168, 512)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new KagoSpawnSettings(HitCount: 10)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Elevator to Blue Brinstar room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ElevatorToBlueBrinstar { get; } = new("ElevatorToBlueBrinstar",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 162)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Down, ArrivalY: 320)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Forgotten Highway Elevator room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ForgottenHighwayElevator { get; } = new("ForgottenHighwayElevator",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 192)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Down, ArrivalY: 320)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Pre Map Flyway room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PreMapFlyway { get; } = new("PreMapFlyway",
@@ -367,7 +367,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Mellow, EnemyPlacing.At(new(251, 89)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Mellow, EnemyPlacing.At(new(423, 90)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Rio, EnemyPlacing.At(new(331, 69)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Lower Mushrooms room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LowerMushrooms { get; } = new("LowerMushrooms",
@@ -376,7 +376,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Kago, EnemyPlacing.At(new(528, 176)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new KagoSpawnSettings(HitCount: 10)),
         new(EnemyDefinitionId.ArmoredZoomer, EnemyPlacing.At(new(760, 112)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.ArmoredZoomer, EnemyPlacing.At(new(424, 112)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Landing Site room once the Zebes timebomb is set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LandingSiteWhenZebesTimebombSet { get; } = new("LandingSiteWhenZebesTimebombSet",
@@ -406,7 +406,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1367, 1225)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1478, 1236)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1572, 1236)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Parlor room once the Zebes timebomb is set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ParlorWhenZebesTimebombSet { get; } = new("ParlorWhenZebesTimebombSet",
@@ -430,7 +430,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1151, 179)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1194, 174)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(1228, 166)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Bomb Torizo room once the Zebes timebomb is set.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BombTorizoWhenZebesTimebombSet { get; } = new("BombTorizoWhenZebesTimebombSet",
@@ -439,7 +439,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.EtecoonEscape, EnemyPlacing.At(new(224, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EscapeEtecoonSpawnSettings(Role: EscapeEtecoonRole.LeftWalker)),
         new(EnemyDefinitionId.EtecoonEscape, EnemyPlacing.At(new(224, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EscapeEtecoonSpawnSettings(Role: EscapeEtecoonRole.RightWalker)),
         new(EnemyDefinitionId.EtecoonEscape, EnemyPlacing.At(new(224, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EscapeEtecoonSpawnSettings(Role: EscapeEtecoonRole.WaitForEscapeEvent)),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Flyway room once the Zebes timebomb is set.</summary>
     internal static EmptyRoomEnemyPopulationDefinition FlywayWhenZebesTimebombSet { get; } = new("FlywayWhenZebesTimebombSet");
@@ -453,7 +453,7 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KihunterGreenWings, EnemyPlacing.At(new(168, 135)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KiHunterWingsSpawnSettings(DetachHealth: 32)),
         new(EnemyDefinitionId.Sciser, EnemyPlacing.At(new(408, 472)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sciser, EnemyPlacing.At(new(357, 538)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Statues room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Statues { get; } = new("Statues",
@@ -462,57 +462,8 @@ internal static partial class CrateriaRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.TourianStatue, EnemyPlacing.At(new(120, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new TourianEntranceStatueSpawnSettings(Role: TourianEntranceStatueRole.SpawnsDecorations)),
         new(EnemyDefinitionId.TourianStatue, EnemyPlacing.At(new(142, 85)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new TourianEntranceStatueSpawnSettings(Role: TourianEntranceStatueRole.Inert)),
         new(EnemyDefinitionId.TourianStatue, EnemyPlacing.At(new(132, 136)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new TourianEntranceStatueSpawnSettings(Role: TourianEntranceStatueRole.Inert)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Statues Hallway room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition StatuesHallway { get; } = new("StatuesHallway");
-
-    /// <summary>The Crateria rooms' lists, in their authored order.</summary>
-    internal static RoomEnemyPopulationDefinition[] Lists { get; } =
-    [
-        EastOcean,
-        CrateriaPowerBombs,
-        Terminator,
-        FinalMissileBombwayWhenZebesAwake,
-        FinalMissileBombwayDefault,
-        ParlorWhenZebesAwake,
-        FlywayBeforeTimebomb,
-        PitWithMorphBallAndMissiles,
-        GauntletEntrance,
-        BombTorizoBeforeTimebomb,
-        GreenPiratesShaft,
-        GreenBrinstarElevator,
-        FinalMissileDefault,
-        CrateriaMap,
-        FinalMissileWhenZebesAwake,
-        ClimbWhenZebesTimebombSet,
-        CrateriaSave,
-        ForgottenHighwayElbow,
-        Moat,
-        ClimbDefault,
-        WestOcean,
-        ParlorDefault,
-        LandingSiteBeforeTimebomb,
-        CrateriaSuper,
-        PreBowling,
-        ClimbWhenZebesAwake,
-        BowlingAlleyPath,
-        RedBrinstarElevator,
-        GauntletEnergyTank,
-        PitDefault,
-        CrabMaze,
-        CrateriaTube,
-        ForgottenHighwayKagos,
-        ElevatorToBlueBrinstar,
-        ForgottenHighwayElevator,
-        PreMapFlyway,
-        LowerMushrooms,
-        LandingSiteWhenZebesTimebombSet,
-        ParlorWhenZebesTimebombSet,
-        BombTorizoWhenZebesTimebombSet,
-        FlywayWhenZebesTimebombSet,
-        CrateriaKihunter,
-        Statues,
-        StatuesHallway,
-    ];
 }

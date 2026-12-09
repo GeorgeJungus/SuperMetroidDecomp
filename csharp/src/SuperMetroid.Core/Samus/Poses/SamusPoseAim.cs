@@ -21,15 +21,6 @@ internal abstract partial record SamusPoseAim
     {
     }
 
-    /// <summary>
-    /// The turn Samus takes on the ground from a pose of this aim, given the generic turn her input chose and the turns of
-    /// her posture by the direction they keep: an aiming pose's turn keeps its aim, and any other keeps the generic turn, as
-    /// the front views, which disable shooting, do.
-    /// </summary>
-    /// <param name="chosen">The generic turn her input transitions chose.</param>
-    /// <param name="turns">The turns of her posture, standing or crouched, by the direction they keep.</param>
-    internal virtual SamusPoseId TurnOnGround(SamusPoseId chosen, IdentityTable<SamusProjectileDirection, SamusPoseId> turns) => chosen;
-
     /// <summary>A pose whose arm cannon is armed: it aims or turns, and places a held charge's flare.</summary>
     internal abstract partial record Armed : SamusPoseAim
     {
@@ -43,12 +34,6 @@ internal abstract partial record SamusPoseAim
     {
         /// <inheritdoc/>
         public override SamusFlareAim Flare { get; } = new SamusFlareAim.AtMuzzle(Direction);
-
-        /// <summary>The turn keeping <see cref="Direction"/>.</summary>
-        /// <param name="chosen">The generic turn her input transitions chose, which the aim replaces.</param>
-        /// <param name="turns">The turns of her posture, standing or crouched, by the direction they keep.</param>
-        internal override SamusPoseId TurnOnGround(SamusPoseId chosen, IdentityTable<SamusProjectileDirection, SamusPoseId> turns) =>
-            Ensure.NotNull(turns)[Direction];
     }
 
     /// <summary>

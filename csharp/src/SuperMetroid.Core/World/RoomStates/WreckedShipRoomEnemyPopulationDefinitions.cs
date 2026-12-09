@@ -19,7 +19,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
     internal static PlacedRoomEnemyPopulationDefinition SpongeBathWhenAreaBossDead { get; } = new("SpongeBathWhenAreaBossDead",
     [
         new(EnemyDefinitionId.Bull, EnemyPlacing.At(new(240, 136)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new BullSpawnSettings(Intervals: new BullSpeedIntervals(6, 2), MaximumSpeed: SignedEightEight.FromPixelFraction(1791, 256))),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Energy Tank room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipEnergyTankWhenAreaBossDead { get; } = new("WreckedShipEnergyTankWhenAreaBossDead",
@@ -29,7 +29,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(280, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 32)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(384, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 32)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(496, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 32)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Main Shaft room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipMainShaftDefault { get; } = new("WreckedShipMainShaftDefault",
@@ -65,7 +65,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(128, 1376)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(1072, 2000)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurning, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(1232, 2000)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurning, Speed: SignedSixteenSixteen.Zero)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Bowling Alley room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BowlingAlleyDefault { get; } = new("BowlingAlleyDefault",
@@ -91,7 +91,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(818, 487)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(208), ActivationRadius: 128, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(863, 473)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 4, InitialAngle: RotationAngle.FromSteps(200), ActivationRadius: 128, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(804, 482)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(196), ActivationRadius: 128, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Attic room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition AtticWhenAreaBossDead { get; } = new("AtticWhenAreaBossDead",
@@ -117,7 +117,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1232, 136)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Emitter, BaseActionTime: 112)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1488, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 16)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1584, 120)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Emitter, BaseActionTime: 96)),
-    ], 8);
+    ]);
 
     /// <summary>The enemy population of the Basement room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BasementWhenAreaBossDead { get; } = new("BasementWhenAreaBossDead",
@@ -128,7 +128,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(638, 168)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurningBack, Speed: SignedSixteenSixteen.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(852, 73)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurningBack, Speed: SignedSixteenSixteen.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1145, 106)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 32)),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Map room once the area's boss is dead.</summary>
     internal static EmptyRoomEnemyPopulationDefinition WreckedShipMapWhenAreaBossDead { get; } = new("WreckedShipMapWhenAreaBossDead");
@@ -154,7 +154,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Chozo, EnemyPlacing.At(new(1224, 394)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ChozoStatueSpawnSettings(Site: ChozoStatueSite.WreckedShip)),
         new(EnemyDefinitionId.WorkRobot, EnemyPlacing.At(new(752, 624)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
         new(EnemyDefinitionId.WorkRobot, EnemyPlacing.At(new(880, 624)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of Wrecked Ship's Assembly Line room in its default state.</summary>
     internal static EmptyRoomEnemyPopulationDefinition AssemblyLineDefault { get; } = new("AssemblyLineDefault");
@@ -180,7 +180,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(208, 184)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 3, InitialAngle: RotationAngle.FromSteps(208), ActivationRadius: 160, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(139, 39)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(120), ActivationRadius: 160, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(141, 8)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(138), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Gravity Suit room once the area's boss is dead.</summary>
     internal static EmptyRoomEnemyPopulationDefinition GravitySuitWhenAreaBossDead { get; } = new("GravitySuitWhenAreaBossDead");
@@ -210,7 +210,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(974, 222)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(196), ActivationRadius: 128, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.UnpoweredWorkRobot, EnemyPlacing.At(new(77, 192)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerLeaningLeft)),
         new(EnemyDefinitionId.UnpoweredWorkRobot, EnemyPlacing.At(new(880, 192)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Entrance room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipEntranceDefault { get; } = new("WreckedShipEntranceDefault",
@@ -247,7 +247,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(1007, 76)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(60), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(875, 75)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(112), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(791, 176)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(248), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of Wrecked Ship's Assembly Line room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition AssemblyLineWhenAreaBossDead { get; } = new("AssemblyLineWhenAreaBossDead",
@@ -263,7 +263,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.WorkRobot, EnemyPlacing.At(new(592, 128)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
         new(EnemyDefinitionId.WorkRobot, EnemyPlacing.At(new(272, 128)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
         new(EnemyDefinitionId.WorkRobot, EnemyPlacing.At(new(432, 128)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WorkRobotSpawnSettings(Pose: WorkRobotSegment.NoPowerNeutral)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Save room once the area's boss is dead.</summary>
     internal static EmptyRoomEnemyPopulationDefinition WreckedShipSaveWhenAreaBossDead { get; } = new("WreckedShipSaveWhenAreaBossDead");
@@ -276,7 +276,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(151, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 40)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(103, 200)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 48)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(178, 200)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 24)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Attic room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition AtticDefault { get; } = new("AtticDefault",
@@ -310,7 +310,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(880, 222)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurning, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(1232, 126)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurning, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(1072, 126)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurning, Speed: SignedSixteenSixteen.Zero)),
-    ], 10);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship East Super room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipEastSuperDefault { get; } = new("WreckedShipEastSuperDefault",
@@ -342,7 +342,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(288, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpLeftTurning, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(464, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpRightTurningBack, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Atomic, EnemyPlacing.At(new(592, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new AtomicSpawnSettings(Spin: AtomicSegment.UpLeftTurningBack, Speed: SignedSixteenSixteen.Zero)),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Save room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipSaveDefault { get; } = new("WreckedShipSaveDefault",
@@ -359,7 +359,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(197, 70)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(253), ActivationRadius: 80, Behavior: SbugActivationBehavior.MoveForward)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(51, 171)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(136), ActivationRadius: 48, Behavior: SbugActivationBehavior.ZigZag)),
         new(EnemyDefinitionId.Sbug, EnemyPlacing.At(new(56, 172)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new SbugSpawnSettings(Speed: 2, InitialAngle: RotationAngle.FromSteps(144), ActivationRadius: 48, Behavior: SbugActivationBehavior.MoveForward)),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Electric Death room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ElectricDeathWhenAreaBossDead { get; } = new("ElectricDeathWhenAreaBossDead",
@@ -371,7 +371,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(79, 51)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Emitter, BaseActionTime: 144)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(53, 218)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 16)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(92, 152)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Emitter, BaseActionTime: 160)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Spiky Death room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition SpikyDeathWhenAreaBossDead { get; } = new("SpikyDeathWhenAreaBossDead",
@@ -386,7 +386,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(352, 104)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.KzanTop, EnemyPlacing.At(new(432, 96)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KzanSpawnSettings(FallSpeed: SignedSixteenSixteen.FromWholePixels(4), FallWait: 20, FallDistance: 104)),
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(432, 104)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship East Super room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipEastSuperWhenAreaBossDead { get; } = new("WreckedShipEastSuperWhenAreaBossDead",
@@ -399,7 +399,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(288, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 16)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(464, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 160)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(592, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 128)),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Phantoon room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PhantoonDefault { get; } = new("PhantoonDefault",
@@ -408,7 +408,7 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PhantoonEye, EnemyPlacing.At(new(128, 96)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, EnemySpawnSettings.None),
         new(EnemyDefinitionId.PhantoonTentacles, EnemyPlacing.At(new(128, 96)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, EnemySpawnSettings.None),
         new(EnemyDefinitionId.PhantoonMouth, EnemyPlacing.At(new(128, 96)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Wrecked Ship Main Shaft room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WreckedShipMainShaftWhenAreaBossDead { get; } = new("WreckedShipMainShaftWhenAreaBossDead",
@@ -434,42 +434,5 @@ internal static partial class WreckedShipRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(128, 1376)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1232, 1992)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 48)),
         new(EnemyDefinitionId.Spark, EnemyPlacing.At(new(1072, 1992)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new SparkSpawnSettings(Start: SparkMovementDefinitions.Intermittent, BaseActionTime: 32)),
-    ], 4);
-
-    /// <summary>The Wrecked Ship rooms' lists, in their authored order.</summary>
-    internal static RoomEnemyPopulationDefinition[] Lists { get; } =
-    [
-        SpongeBathWhenAreaBossDead,
-        WreckedShipEnergyTankWhenAreaBossDead,
-        WreckedShipMainShaftDefault,
-        BowlingAlleyDefault,
-        AtticWhenAreaBossDead,
-        BasementWhenAreaBossDead,
-        WreckedShipMapWhenAreaBossDead,
-        WreckedShipWestSuperDefault,
-        SpikyDeathDefault,
-        SpongeBathDefault,
-        WreckedShipEntranceWhenAreaBossDead,
-        ElectricDeathDefault,
-        BowlingAlleyWhenAreaBossDead,
-        AssemblyLineDefault,
-        PhantoonWhenAreaBossDead,
-        WreckedShipEnergyTankDefault,
-        GravitySuitDefault,
-        WreckedShipMapDefault,
-        GravitySuitWhenAreaBossDead,
-        BasementDefault,
-        WreckedShipEntranceDefault,
-        AssemblyLineWhenAreaBossDead,
-        WreckedShipSaveWhenAreaBossDead,
-        WreckedShipWestSuperWhenAreaBossDead,
-        AtticDefault,
-        WreckedShipEastSuperDefault,
-        WreckedShipSaveDefault,
-        ElectricDeathWhenAreaBossDead,
-        SpikyDeathWhenAreaBossDead,
-        WreckedShipEastSuperWhenAreaBossDead,
-        PhantoonDefault,
-        WreckedShipMainShaftWhenAreaBossDead,
-    ];
+    ]);
 }

@@ -7,13 +7,6 @@ namespace SuperMetroid.Core.Samus;
 internal static partial class SamusCadenceDefinitions
 {
     /// <summary>
-    /// The updates on which Samus's vertical block moves and pose-change probes scan the blocks beside her from left to
-    /// right, counted on the frame counter at the period's even place; on odd updates they scan right to left.
-    /// Which of two simultaneous block reactions wins can depend on the order.
-    /// </summary>
-    internal static readonly UpdateCadence BlockScansLeftToRight = new(2, 0);
-
-    /// <summary>
     /// The updates on which Crystal Flash takes its ammunition and gives its energy, counted on the frame counter at the
     /// period's first place. Crystal Flash keeps no cadence of its own.
     /// </summary>

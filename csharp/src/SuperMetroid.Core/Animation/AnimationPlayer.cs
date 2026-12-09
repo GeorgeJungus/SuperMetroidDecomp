@@ -50,32 +50,6 @@ internal sealed partial class AnimationPlayer<TSegment, TFrame, TEvent>
     internal static AnimationPlayer<TSegment, TFrame, TEvent> Starting(AnimationSegments<TSegment, TFrame, TEvent> segments, Animation<TSegment> animation) =>
         new(segments, animation);
 
-    /// <summary>
-    /// Starts <paramref name="animation"/> showing nothing until its <paramref name="updates"/>th update, which plays it to
-    /// its first frame (#2387), as Samus's death flash waits before its first shade.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is below one.</exception>
-    internal static AnimationPlayer<TSegment, TFrame, TEvent> StartingAfter(
-        AnimationSegments<TSegment, TFrame, TEvent> segments, Animation<TSegment> animation, int updates)
-    {
-        var player = new AnimationPlayer<TSegment, TFrame, TEvent>(segments, animation);
-        player.StartAfter(animation, updates);
-        return player;
-    }
-
-    /// <summary>
-    /// Starts <paramref name="animation"/> again showing nothing until its <paramref name="updates"/>th update, as
-    /// <see cref="StartingAfter"/> does (#2447): Samus's Speed Booster glow starts over on its first boosted update.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is below one.</exception>
-    internal void StartAfter(Animation<TSegment> animation, int updates)
-    {
-        if (updates < 1)
-            throw new ArgumentOutOfRangeException(nameof(updates), updates, "An animation shows its first frame on its first update or later.");
-        Start(animation);
-        UpdatesLeft = updates;
-    }
-
     /// <summary>Starts <paramref name="animation"/> again showing nothing, as <see cref="Starting"/> does.</summary>
     internal void Start(Animation<TSegment> animation)
     {

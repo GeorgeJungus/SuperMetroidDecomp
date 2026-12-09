@@ -113,7 +113,7 @@ internal static partial class EndingSpriteSheetComposer
         Dictionary<CinematicSpritePose, List<EndingSpriteColouring>> poses = draws.Poses(family.Family);
         foreach ((CinematicSpritePose pose, SpriteComposition composition) in family.Frames.OrderBy(pair => CinematicSpritemapSources.CartridgeOrder(pair.Key)))
         {
-            string name = CinematicSpriteSheet.FrameName(family.Family, pose);
+            string name = CinematicSpriteFrames.FrameName(family.Family, pose);
             EndingSpriteColouring[] colourings = [.. poses[pose]];
             frames.Add(new ColouredFrame<EndingSpriteColouring>(
                 new SheetFrameSource(name, composition.ToFrame(name, 0, sizes), characters, EndingScreenInks.SpriteSet(colourings[0])), colourings[0], colourings));

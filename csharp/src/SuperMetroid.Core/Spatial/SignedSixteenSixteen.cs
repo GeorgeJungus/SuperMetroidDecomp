@@ -87,32 +87,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>Whether the displacement points backward along its axis: its whole pixels are negative.</summary>
     public bool IsNegative => RawValue < 0;
 
-    /// <summary>Whether the displacement points forward along its axis: it is neither backward nor zero.</summary>
-    public bool IsPositive => RawValue > 0;
-
-    /// <summary>The fraction bits finer than a 256th of a pixel, which lie below a displacement's reading in 256ths.</summary>
-    private const int NearReadingShift = 8;
-
-    /// <summary>
-    /// The displacement counted in 256ths of a pixel, the finer part of the fraction dropped toward negative infinity:
-    /// the precision at which the game compares Samus's speed with the quicksand surface's upward cap.
-    /// </summary>
-    public int InTwoFiftySixths => RawValue >> NearReadingShift;
-
-    /// <summary>
-    /// The displacement limited to <paramref name="limit"/> counted in 256ths of a pixel, as a quicksand surface limits a
-    /// stationary Samus's probe: when its count in 256ths (<see cref="InTwoFiftySixths"/>) lies above the limit's, the
-    /// limit's count replaces it and the displacement's fraction finer than a 256th is kept; otherwise it is unchanged.
-    /// </summary>
-    /// <param name="limit">The largest displacement in 256ths of a pixel.</param>
-    public SignedSixteenSixteen WithTwoFiftySixthsAtMost(SignedSixteenSixteen limit) =>
-        InTwoFiftySixths > limit.InTwoFiftySixths
-            ? new(checked((limit.InTwoFiftySixths << NearReadingShift) + (RawValue & FinerThanTwoFiftySixth)))
-            : this;
-
-    /// <summary>The fraction bits finer than a 256th of a pixel.</summary>
-    private const int FinerThanTwoFiftySixth = (1 << NearReadingShift) - 1;
-
     /// <summary>Orders displacements by their signed value.</summary>
     public int CompareTo(SignedSixteenSixteen other) => RawValue.CompareTo(other.RawValue);
 }

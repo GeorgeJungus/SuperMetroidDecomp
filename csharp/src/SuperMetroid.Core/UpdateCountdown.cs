@@ -10,7 +10,7 @@ namespace SuperMetroid.Core;
 /// </summary>
 /// <remarks>
 /// Three ways of counting cover what owners do once the wait is over: <see cref="Count"/> for an owner that never counts
-/// an over wait (counting one is a defect and throws), <see cref="Step"/> for an owner that asks every update whether the
+/// an over wait (counting one is a defect and throws), <c>Step</c> for an owner that asks every update whether the
 /// wait is over, and <c>StepEnds</c> for an owner that acts only on the update the wait ends.
 /// </remarks>
 public sealed partial class UpdateCountdown
@@ -77,15 +77,6 @@ public sealed partial class UpdateCountdown
         if (IsOver)
             throw new InvalidOperationException($"A wait of {Length} updates is counted after it is over.");
         UpdatesLeft--;
-        return IsOver;
-    }
-
-    /// <summary>Counts one update of a running wait; a wait that is over stays over.</summary>
-    /// <returns>Whether the wait is over after this update: on the update it ends and every one after.</returns>
-    internal bool Step()
-    {
-        if (IsRunning)
-            UpdatesLeft--;
         return IsOver;
     }
 

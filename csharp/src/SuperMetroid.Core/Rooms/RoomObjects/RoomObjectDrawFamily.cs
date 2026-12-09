@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
@@ -41,38 +39,4 @@ internal partial class RoomObjectDrawFamily<TFrame> where TFrame : struct
     /// <summary>The block shape <paramref name="frame"/> draws.</summary>
     /// <exception cref="InvalidOperationException">The frame has no shape.</exception>
     internal RoomBlockShape Shape(TFrame frame) => _shape(frame);
-
-    /// <summary>
-    /// Draws <paramref name="draw"/> with its block origin at <paramref name="origin"/>, cell by cell: each cell of the
-    /// frame's shape collides as the shape says and shows what the frame's installed picture shows there. No two cells
-    /// share a block, so the order they are written in is unobservable.
-    /// </summary>
-    internal virtual void Draw(RoomLevelData level, Position16<RoomBlocks> origin, IRoomObjectDrawing drawing, RoomObjectFrameDraw<TFrame> draw)
-    {
-        Ensure.NotNull(draw);
-        RoomObjectFrameImage image = Ensure.NotNull(drawing).Image(draw);
-        foreach (RoomBlockShapeCell cell in Shape(draw.Frame).Cells)
-            DrawTerrainAt(level, draw, origin, cell.Cell, new RoomTerrainBlock(image.At(cell.Cell), cell.Collision));
-    }
-
-    /// <summary>
-    /// Writes a draw's terrain at the cell <paramref name="cell"/> from <paramref name="origin"/>, reached through the room's
-    /// reading order (<see cref="RoomReadingOrder"/>): a block of the grid, or, past its last row, one of the terrain beyond
-    /// the room (<see cref="TerrainBeyondRoom{TTerrain, TBehavior}"/>).
-    /// </summary>
-    /// <exception cref="InvalidDataException">The cell lies before the room's first block or past the terrain beyond the room.</exception>
-    private protected static void DrawTerrainAt(RoomLevelData level, RoomObjectDraw draw, Position16<RoomBlocks> origin,
-        Offset16<RoomBlocks> cell, RoomTerrainBlock terrain)
-    {
-        try
-        {
-            RoomObjectLevelWrites.DrawTerrain(level, level.ObjectBlockStep(origin, cell), terrain);
-        }
-        catch (ArgumentOutOfRangeException error)
-        {
-            throw new InvalidDataException(
-                $"Room-object draw {draw} targets cell ({cell.X},{cell.Y}) of block ({origin.X},{origin.Y}) outside the room's " +
-                "room-object-reachable blocks.", error);
-        }
-    }
 }

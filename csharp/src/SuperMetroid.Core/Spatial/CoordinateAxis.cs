@@ -35,12 +35,4 @@ public static partial class CoordinateAxis
     /// </summary>
     /// <param name="coordinate">The coordinate or computed displacement.</param>
     public static int AsSigned(int coordinate) => unchecked((short)coordinate);
-
-    /// <summary>
-    /// The distance between two coordinates regardless of direction, 0 through 32768: the magnitude of their wrapped
-    /// signed <see cref="Difference"/>. The farthest wrapped difference, -32768, keeps its magnitude 32768.
-    /// </summary>
-    /// <param name="to">The coordinate measured to.</param>
-    /// <param name="from">The coordinate measured from.</param>
-    public static int Distance(int to, int from) => Math.Abs(Difference(to, from));
 }

@@ -4,8 +4,8 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
 /// A projectile animation that plays a family's typed timeline (#1600): frames with durations, frames held for good
-/// (#1607), repeated phases and a hold. A timeline that raises events is an <see cref="EnemyProjectileTypedAnimation{TSegment,
-/// TFrame, TEvent}"/>, whose events go to the cue runner its owner bound; one that raises none is an
+/// (#1607), repeated phases and a hold. A timeline that raises events is an <c>EnemyProjectileTypedAnimation&lt;TSegment,
+/// TFrame, TEvent&gt;</c>, whose events go to the cue runner its owner bound; one that raises none is an
 /// <see cref="EnemyProjectileSilentAnimation{TSegment, TFrame}"/>, which has no runner (#2571). Repeated phases count their
 /// plays in the playback (#2006).
 /// </summary>

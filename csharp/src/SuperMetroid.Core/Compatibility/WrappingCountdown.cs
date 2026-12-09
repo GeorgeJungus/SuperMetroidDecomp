@@ -75,15 +75,6 @@ public readonly partial record struct WrappingCountdown
     /// </summary>
     public CountdownStep Decrement() => WrappingCounter.Decrement(count);
 
-    /// <summary>
-    /// Adds <paramref name="frames"/> to the countdown (a negative count takes frames away): a sum past 65535 restarts
-    /// from zero and a difference below zero becomes a large count, so a timer extended or shortened across the boundary
-    /// runs for the wrapped count, not the intended one.
-    /// </summary>
-    /// <param name="frames">The frames to add, -65535 through 65535.</param>
-    public WrappingCountdown AddFrames(int frames) =>
-        new(unchecked((ushort)(count + Ensure.BetweenInclusive(-ushort.MaxValue, ushort.MaxValue, frames))));
-
     /// <inheritdoc />
     public override string ToString() => $"{count} frames";
 }

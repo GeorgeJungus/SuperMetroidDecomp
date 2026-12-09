@@ -54,18 +54,4 @@ internal sealed partial class AnimationSegments<TSegment, TFrame, TEvent>
         AnimationBeat<TFrame, TEvent>.HeldFrame held => held.Shown,
         var other => throw new InvalidDataException($"Beat {beat} of animation segment {segment} shows no frame: {other}."),
     };
-
-    /// <summary>The first frame one play of <paramref name="animation"/> shows from its start, after any events it opens with.</summary>
-    /// <exception cref="InvalidDataException">The animation shows no frame in its play.</exception>
-    internal TFrame FirstFrameShown(Animation<TSegment> animation)
-    {
-        foreach (AnimationBeat<TFrame, TEvent> beat in PlayedBeats(animation))
-        {
-            if (beat is AnimationBeat<TFrame, TEvent>.Frame frame)
-                return frame.Shown;
-            if (beat is AnimationBeat<TFrame, TEvent>.HeldFrame held)
-                return held.Shown;
-        }
-        throw new InvalidDataException($"Animation {animation} shows no frame in its play.");
-    }
 }

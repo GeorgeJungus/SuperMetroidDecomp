@@ -21,27 +21,6 @@ internal static partial class MotherBrainRoomMutationDefinitions
             [MotherBrainRoomMutation.ClearBottomRightTube] = Drawn(MotherBrainFakeDeathDraw.ClearBottomRightTube),
         });
 
-    /// <summary>
-    /// The blocks the escape door's setup installs as it spawns, before its first draw changes their artwork: the door
-    /// block at the origin and the three vertical extensions below it.
-    /// </summary>
-    internal static readonly RoomBlockShape EscapeDoorSetup = new(
-    [
-        new(new(0, 0), RoomCollisionType.DoorBlock),
-        new(new(0, 1), RoomCollisionType.VerticalExtension),
-        new(new(0, 2), RoomCollisionType.VerticalExtension),
-        new(new(0, 3), RoomCollisionType.VerticalExtension),
-    ]);
-
-    /// <summary>
-    /// How each block of <see cref="EscapeDoorSetup"/> other than its door block behaves, by how it collides: each extension
-    /// links to the block above it. The door block leads through <see cref="MotherBrainDeathDefinitions.EscapeDoor"/>.
-    /// </summary>
-    internal static readonly Dictionary<RoomCollisionType, RoomBlockBehavior> EscapeDoorSetupBehaviors = new()
-    {
-        [RoomCollisionType.VerticalExtension] = MotherBrainDeathDefinitions.EscapeDoorExtensionBehavior,
-    };
-
     /// <summary>The change that draws <paramref name="layout"/> once.</summary>
     private static TerrainChange Drawn(MotherBrainFakeDeathDraw layout) => TerrainChange.DrawnOnce(MotherBrainFakeDeathDraws.Family.Of(layout));
 }

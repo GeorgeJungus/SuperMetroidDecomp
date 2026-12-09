@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// slope reads its <see cref="Slope"/>, an extension its <see cref="ExtensionOffset"/>, and each reacting kind its family's
 /// reaction (<see cref="Shootable"/>, <see cref="Bombable"/>, <see cref="Special"/>,
 /// <see cref="SpecialAir"/>, <see cref="Spike"/>, <see cref="Grapple"/>). Where a door block leads is its room's own
-/// (<see cref="RoomLevelData.DoorExitAt"/>, #2090), not a reading of its behaviour.
+/// (<c>RoomLevelData.DoorExitAt</c>, #2090), not a reading of its behaviour.
 /// </summary>
 /// <remarks>
 /// A block whose collision kind changes keeps its behaviour, and the new kind reads it through its own reading, so every
@@ -31,12 +31,6 @@ public readonly partial struct RoomBlockBehavior : IEquatable<RoomBlockBehavior>
     /// area's resolution, each held once.
     /// </summary>
     private static readonly Dictionary<RoomBlockReadings, RoomBlockReadings> KeptByReadings = KeptBehaviors();
-
-    /// <summary>The farthest an extension of any kept behaviour reaches backward, in blocks (or rows): a negative offset.</summary>
-    internal static int MostBackwardExtension { get; } = RoomBlockReadingDefinitions.Extension.Keys.Min();
-
-    /// <summary>The farthest an extension of any kept behaviour reaches forward, in blocks (or rows).</summary>
-    internal static int MostForwardExtension { get; } = RoomBlockReadingDefinitions.Extension.Keys.Max();
 
     /// <summary>The unresolved behaviour each behaviour the areas resolve is, keyed by itself and by each of its resolutions.</summary>
     private static readonly Dictionary<RoomBlockReadings, RoomBlockReadings> UnresolvedOf = [];
@@ -186,11 +180,6 @@ public readonly partial struct RoomBlockBehavior : IEquatable<RoomBlockBehavior>
     /// <param name="reaction">The reaction.</param>
     public static RoomBlockBehavior Reacting(GrappleReaction reaction) => new(GrappleWrites.Carrying(reaction));
 
-    /// <summary>An extension's behaviour.</summary>
-    /// <param name="offset">The signed displacement, <see cref="MostBackwardExtension"/> through <see cref="MostForwardExtension"/>.</param>
-    public static RoomBlockBehavior Extending(int offset) =>
-        new(ExtensionWrites.Carrying(Ensure.BetweenInclusive(MostBackwardExtension, MostForwardExtension, offset)));
-
     /// <summary>A slope's behaviour.</summary>
     /// <param name="slope">The slope's shape and mirroring.</param>
     public static RoomBlockBehavior Sloping(SlopeGeometry slope) => new(SlopeWrites.Carrying(slope));
@@ -272,19 +261,6 @@ public readonly partial struct RoomBlockBehavior : IEquatable<RoomBlockBehavior>
     /// </summary>
     public bool TryGetContactCrumble(out ContactCrumbleBlock crumble) =>
         BlockReactionDefinitions.ContactCrumbles.TryGetMeaning(Special, out crumble);
-
-    /// <summary>The map or recharge station access a special block's reaction selects, if it selects one.</summary>
-    public bool TryGetStationAccess(out StationAccess access) =>
-        BlockReactionDefinitions.StationAccesses.TryGetMeaning(Special, out access);
-
-    /// <summary>Whether a special block's reaction makes it a save station's floor.</summary>
-    public bool IsSaveStationFloor => Special == SpecialBlockReaction.SaveStationFloor;
-
-    /// <summary>
-    /// Whether a special block's reaction makes it a station's access block or a save station's floor, whose touch room
-    /// collision reports to the station.
-    /// </summary>
-    public bool IsStationTrigger => IsSaveStationFloor || TryGetStationAccess(out _);
 
     /// <summary>
     /// The downward-gate trigger a shootable block's reaction selects, if it selects one. The same behaviours mean

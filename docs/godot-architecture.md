@@ -542,7 +542,10 @@ asset extractor is changed to write it in that same stage. That is the one place
 repository's code: the extractor's output, and whatever small change lets the extractor read a value it needs.
 The extractor reads the old code's definitions, and of the old code only what it reaches is kept; the rest went
 with the Classic game (the manifesto's section 1). A value typed where it could have been read from the old code is
-not a defect, so long as it is right.
+not a defect, so long as it is right. The room generator (`tools/godot-rooms`) does not read the old code: what it
+took from the old room definitions is kept in `legacy-definitions.json` beside it, as they read when it was frozen
+(#4764), as `tools/movie-trace/cartridge-tables.json` keeps the cartridge's tables. Of the old code, the text checks
+beside it read only the names of its sounds, music and messages.
 
 Sound is added with each stage's things; `SoundRequests` and `AudioDirector` are built in stage 4.
 

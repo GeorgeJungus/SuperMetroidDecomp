@@ -20,7 +20,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// horizontal and vertical block scan during the enemy projectile pass (<c>EnemyProjectileBlockScan</c>). A scan starts at
 /// a block named by its
 /// column and row; the column is added to the start of the row as it is, so a column past the room's width runs into the
-/// rows below. The blocks a scan reaches are found in the room's reading order (<see cref="RoomReadingOrder"/>), within
+/// rows below. The blocks a scan reaches are found in the room's reading order (<c>RoomReadingOrder</c>), within
 /// the room's columns, and a row past the room's height is a block beyond its grid.
 /// </para>
 /// <para>

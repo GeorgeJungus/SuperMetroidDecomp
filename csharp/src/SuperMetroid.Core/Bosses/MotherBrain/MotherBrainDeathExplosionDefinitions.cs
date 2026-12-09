@@ -3,12 +3,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <summary>Where and how often Mother Brain's body-relative death explosions burst.</summary>
 internal static partial class MotherBrainDeathExplosionDefinitions
 {
-    /// <summary>The updates after a burst of smoky explosions before the next.</summary>
-    internal const int SmokyIntervalUpdates = 16;
-
-    /// <summary>The updates after a burst of mixed explosions before the next.</summary>
-    internal const int MixedIntervalUpdates = 8;
-
     /// <summary>
     /// The groups of four body-relative explosion positions her death explosions burst at, in the order they burst
     /// (#2315), read before the random number that selects each explosion's type. The explosions ride with her moving

@@ -28,7 +28,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(440, 944)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(360, 1280)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(632, 1104)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
-    ], 13);
+    ]);
 
     /// <summary>The enemy population of the Mother Brain Save room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition MotherBrainSave { get; } = new("MotherBrainSave");
@@ -44,13 +44,13 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(536, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1176, 72)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1128, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Dust Torizo room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition DustTorizo { get; } = new("DustTorizo",
     [
         new(EnemyDefinitionId.CorpseTorizo, EnemyPlacing.At(new(288, 148)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Big Boy room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BigBoy { get; } = new("BigBoy",
@@ -66,7 +66,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.CorpseSkree, EnemyPlacing.At(new(896, 71)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new CorpseSpawnSettings(Corpse: DeadTourianCorpseDefinitions.Skree)),
         new(EnemyDefinitionId.CorpseSkree, EnemyPlacing.At(new(608, 71)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new CorpseSpawnSettings(Corpse: DeadTourianCorpseDefinitions.Skree)),
         new(EnemyDefinitionId.CorpseSkree, EnemyPlacing.At(new(384, 71)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new CorpseSpawnSettings(Corpse: DeadTourianCorpseDefinitions.Skree)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Mother Brain room until she is defeated.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MotherBrainBeforeDefeat { get; } = new("MotherBrainBeforeDefeat",
@@ -77,7 +77,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(823, 54)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new RinkaSpawnSettings.SharingPoints(RinkaSpawnPoint.RightUpper)),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(823, 166)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new RinkaSpawnSettings.SharingPoints(RinkaSpawnPoint.RightLower)),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(631, 28)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new RinkaSpawnSettings.SharingPoints(RinkaSpawnPoint.CentreUpper)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Tourian Eye Door room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition TourianEyeDoor { get; } = new("TourianEyeDoor");
@@ -87,7 +87,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
     [
         new(EnemyDefinitionId.SidehopperTourian, EnemyPlacing.At(new(248, 97)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new HopperSpawnSettings(Surface: HopperSurface.Ceiling)),
         new(EnemyDefinitionId.SidehopperTourian, EnemyPlacing.At(new(134, 169)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new HopperSpawnSettings(Surface: HopperSurface.Floor)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Tourian Escape 1 room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition TourianEscape1 { get; } = new("TourianEscape1",
@@ -100,13 +100,13 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.ShutterDestroyable, EnemyPlacing.At(new(280, 192)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Up, Trigger: new ShutterTrigger.Timer(24), TravelDistance: 32, RestAfterMovingUp: ShutterRest.Permanent, RestAfterMovingDown: ShutterRest.For(0))),
         new(EnemyDefinitionId.ShutterDestroyable, EnemyPlacing.At(new(200, 64)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Down, Trigger: new ShutterTrigger.Timer(32), TravelDistance: 32, RestAfterMovingUp: ShutterRest.For(0), RestAfterMovingDown: ShutterRest.Permanent)),
         new(EnemyDefinitionId.ShutterDestroyable, EnemyPlacing.At(new(200, 192)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Up, Trigger: new ShutterTrigger.Timer(32), TravelDistance: 32, RestAfterMovingUp: ShutterRest.Permanent, RestAfterMovingDown: ShutterRest.For(0))),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Tourian First room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition TourianFirst { get; } = new("TourianFirst",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 706)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Up, ArrivalY: 24)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Metroids 2 room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids2Default { get; } = new("Metroids2Default",
@@ -117,7 +117,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(216, 440)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(8, 328)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Metroid, EnemyPlacing.At(new(86, 394)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MetroidSpawnSettings(IceDamageToFreeze: 5)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Metroids 4 room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids4Default { get; } = new("Metroids4Default",
@@ -129,7 +129,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(104, 296)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(248, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Metroid, EnemyPlacing.At(new(70, 446)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MetroidSpawnSettings(IceDamageToFreeze: 5)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Metroids 1 room once the first Metroid hall is cleared.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids1WhenFirstMetroidHallCleared { get; } = new("Metroids1WhenFirstMetroidHallCleared",
@@ -138,7 +138,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(536, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1176, 72)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1128, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Metroids 2 room once the first Metroid shaft is cleared.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids2WhenFirstMetroidShaftCleared { get; } = new("Metroids2WhenFirstMetroidShaftCleared",
@@ -147,14 +147,14 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(216, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(216, 440)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(8, 328)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Tourian Escape 2 room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition TourianEscape2 { get; } = new("TourianEscape2",
     [
         new(EnemyDefinitionId.PirateSilverWall, EnemyPlacing.At(new(43, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WallSpacePirateSpawnSettings(Wall: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, JumpSpeed: WallSpacePirateJumpSpeed.Fast, JumpSpan: 160)),
         new(EnemyDefinitionId.PirateSilverWall, EnemyPlacing.At(new(208, 296)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WallSpacePirateSpawnSettings(Wall: HorizontalDirection.Right, LaserSpeed: PirateLaserSpeed.Fast, JumpSpeed: WallSpacePirateJumpSpeed.Fast, JumpSpan: 160)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Metroids 3 room once the second Metroid hall is cleared.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids3WhenSecondMetroidHallCleared { get; } = new("Metroids3WhenSecondMetroidHallCleared",
@@ -168,7 +168,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(616, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1496, 72)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1464, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Metroids 4 room once the second Metroid shaft is cleared.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Metroids4WhenSecondMetroidShaftCleared { get; } = new("Metroids4WhenSecondMetroidShaftCleared",
@@ -177,7 +177,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(152, 392)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(104, 296)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(248, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Tourian Escape 3 room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition TourianEscape3 { get; } = new("TourianEscape3",
@@ -189,7 +189,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(1144, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(1248, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateSilverWalking, EnemyPlacing.At(new(1376, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Seaweed room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition Seaweed { get; } = new("Seaweed");
@@ -218,7 +218,7 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(616, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1496, 72)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(1464, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Rinka Shaft room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition RinkaShaft { get; } = new("RinkaShaft",
@@ -226,34 +226,5 @@ internal static partial class TourianRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(232, 440)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(232, 520)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
         new(EnemyDefinitionId.Rinka, EnemyPlacing.At(new(8, 584)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, RinkaSpawnSettings.AtOwnPlacement),
-    ], 0);
-
-    /// <summary>The Tourian rooms' lists, in their authored order.</summary>
-    internal static RoomEnemyPopulationDefinition[] Lists { get; } =
-    [
-        TourianEscape4,
-        MotherBrainSave,
-        Metroids1Default,
-        DustTorizo,
-        BigBoy,
-        MotherBrainBeforeDefeat,
-        TourianEyeDoor,
-        BlueHopper,
-        TourianEscape1,
-        TourianFirst,
-        Metroids2Default,
-        Metroids4Default,
-        Metroids1WhenFirstMetroidHallCleared,
-        Metroids2WhenFirstMetroidShaftCleared,
-        TourianEscape2,
-        Metroids3WhenSecondMetroidHallCleared,
-        Metroids4WhenSecondMetroidShaftCleared,
-        TourianEscape3,
-        Seaweed,
-        TourianRecharge,
-        MotherBrainWhenAreaBossDead,
-        UpperTourianSave,
-        Metroids3Default,
-        RinkaShaft,
-    ];
+    ]);
 }

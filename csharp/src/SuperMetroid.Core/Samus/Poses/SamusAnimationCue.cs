@@ -15,7 +15,7 @@ internal abstract partial record SamusAnimationCue : SamusPoseAnimationStep
     /// Whether the animation can go on from the cue to the frame after it, the first frame of the next segment: a hold, the
     /// breathing's low-energy continuation and the drained fall's handover do. Every other cue moves the animation itself
     /// or ends it, and a frame after one of them is no step of the animation
-    /// (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal virtual bool ContinuesToNextSegment => false;
 }

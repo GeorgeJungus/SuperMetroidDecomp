@@ -40,7 +40,7 @@ public sealed partial class EngineAssetWriter
         where TShown : class
     {
         (List<IAnimationBeat<CinematicSpritePose, TEvent>> lead, List<IAnimationBeat<CinematicSpritePose, TEvent>>? cycle) = EngineTimelines.Played(segments, animation);
-        string FrameOf(CinematicSpritePose pose) => CinematicSpriteSheet.FrameName(family(pose), pose);
+        string FrameOf(CinematicSpritePose pose) => CinematicSpriteFrames.FrameName(family(pose), pose);
         IEnumerable<string> frames = lead.Concat(cycle ?? []).Select(beat => beat.ShownFrame).Where(frame => frame.HasValue).Select(frame => FrameOf(frame!.Value));
         EngineSheetPictures pictures = shade is { } drawn
             ? _sheets.CutSprites(_tree, sheet, folder, frames, drawn.Key)

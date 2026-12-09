@@ -17,7 +17,7 @@ public abstract partial record RoomBlockKind
 
     /// <summary>
     /// This kind as a whole block's, one that stands for itself; none for a cell continuing another block, which stands
-    /// for the block its link leads to (<see cref="Compatibility.ContinuedBlocks"/>).
+    /// for the block its link leads to (<c>Compatibility.ContinuedBlocks</c>).
     /// </summary>
     internal abstract Whole? AsWholeBlock { get; }
 

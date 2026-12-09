@@ -8,10 +8,7 @@ namespace SuperMetroid.Core.Assets;
 /// How a draw's picture is coloured (#1512, #1633): its own colours, with the shades its owner names laid over them in
 /// order, then the fades between shadings it shows (#2215), then each colour effect applied in order, then the shades laid over the effects, whose colours are written over
 /// what the effects show. A shade names the pixels it recolours by their colour key, the colour they hold with their
-/// recolour region. The simulation names shades and effects; it never selects a colour for a pixel or blends one. A backend
-/// colours the picture from <c>KeyColours(SpriteImage, IColourBlend)</c> alone, blending its fades as it blends them
-/// (#2563). Each colour key's colour under a shading is worked out once per picture and blend, keyed by the colour key
-/// (#2565).
+/// recolour region. A shading names shades and effects; it never selects a colour for a pixel or blends one.
 /// </summary>
 public sealed partial record PictureShading
 {
@@ -82,36 +79,5 @@ public sealed partial record PictureShading
         foreach (PictureShade shade in OverEffects)
             hash.Add(shade);
         return hash.ToHashCode();
-    }
-
-    /// <summary>
-    /// Lays this shading over <paramref name="shown"/>, the colour each of <paramref name="picture"/>'s colour keys shows so
-    /// far, by key: its shades, then its fades, its effects and the shades over its effects.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade this shading names.</exception>
-    internal void ApplyOver(SpriteImage picture, Dictionary<ColourKey, RgbColor> shown, IColourBlend blend)
-    {
-        Ensure.NotNull(blend);
-        foreach (PictureShade shade in Shades)
-            Recolour(picture.Shade(shade), shown);
-        foreach (PictureShadeFade fade in Fades)
-            fade.ApplyOver(picture, shown, blend);
-        foreach (ColourEffect effect in Effects)
-        {
-            foreach (ColourKey key in picture.ColourKeys)
-                shown[key] = effect.Apply(shown[key], blend);
-        }
-        foreach (PictureShade shade in OverEffects)
-            Recolour(picture.Shade(shade), shown);
-    }
-
-    /// <summary>Writes each colour <paramref name="recolouring"/> shows over the keys it names that the picture holds.</summary>
-    private static void Recolour(PictureRecolouring recolouring, Dictionary<ColourKey, RgbColor> shown)
-    {
-        foreach (KeyedSubstitution substitution in recolouring.Substitutions)
-        {
-            if (shown.ContainsKey(substitution.Replaced))
-                shown[substitution.Replaced] = substitution.Shown;
-        }
     }
 }

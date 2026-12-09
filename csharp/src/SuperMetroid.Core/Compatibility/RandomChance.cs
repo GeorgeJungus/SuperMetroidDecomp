@@ -38,12 +38,4 @@ public readonly partial record struct RandomChance
     /// <exception cref="ArgumentOutOfRangeException">The chance would be taken by no value or by every value.</exception>
     public static RandomChance Lowest(int values, RandomSampleField field) =>
         new(field, 0, Ensure.BetweenInclusive(1, field.Outcomes - 1, values));
-
-    /// <summary>Whether the chance is taken on <paramref name="sample"/>.</summary>
-    /// <param name="sample">A random sample, 0 through 65535.</param>
-    public bool IsTakenBy(int sample) => IsTakenAt(Field.Of(sample));
-
-    /// <summary>Whether the chance is taken when its field reads <paramref name="value"/>.</summary>
-    /// <param name="value">A value of <see cref="Field"/>, 0 through its outcomes less one.</param>
-    private bool IsTakenAt(int value) => value >= First && value - First < TakingValues;
 }

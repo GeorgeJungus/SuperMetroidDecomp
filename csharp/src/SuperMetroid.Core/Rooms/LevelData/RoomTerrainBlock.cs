@@ -8,16 +8,4 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// <param name="Collision">How the block collides.</param>
 public readonly partial record struct RoomTerrainBlock(RoomBlockAppearance Appearance, RoomCollisionType Collision)
 {
-    /// <summary>The block showing <paramref name="block"/> mirrored by <paramref name="mirroring"/> and colliding as <paramref name="collision"/>.</summary>
-    /// <param name="block">The block's number in the tileset's block set, zero or more; the tileset's sheet bounds it.</param>
-    /// <param name="mirroring">How the block is mirrored.</param>
-    /// <param name="collision">How the block collides.</param>
-    public static RoomTerrainBlock Of(int block, BlockMirroring mirroring, RoomCollisionType collision) =>
-        new(RoomBlockAppearance.Of(block, mirroring), collision);
-
-    /// <summary>This block colliding as <paramref name="collision"/>, showing the same picture.</summary>
-    public RoomTerrainBlock WithCollision(RoomCollisionType collision) => this with { Collision = collision };
-
-    /// <summary>This block showing <paramref name="appearance"/>, colliding the same way.</summary>
-    public RoomTerrainBlock WithAppearance(RoomBlockAppearance appearance) => this with { Appearance = appearance };
 }

@@ -145,22 +145,13 @@ for kind in ('KihunterGreenWings', 'KihunterRedWings', 'KihunterYellowWings', 'K
     RULES[kind] = part
 
 
-def kraid_number(file: str, pattern: str) -> int:
-    """One of the old Kraid's numbers, read from its own definitions."""
-    found = re.search(pattern, legacy.read('Bosses', 'Kraid', file))
-    if found is None:
-        raise ValueError(f'The old Kraid file {file} has nothing like {pattern}.')
-    return int(found.group(1))
-
-
 def kraid_lint(part: str) -> Rule:
     """One of the spikes of Kraid's belly: its height on Kraid, how far left it comes out, and when it first does."""
-    arena = 'KraidArenaDefinitions.cs'
-    emergence = re.search(rf'\[KraidLintPart\.{part}\] = KraidLintEmergence\.(\w+)', legacy.read('Bosses', 'Kraid', arena)).group(1)
+    lint = legacy.kraid_lint_parts()[part]
     properties = {
-        'Height': str(kraid_number(arena, rf'\[KraidLintPart\.{part}\] = (-?\d+),')),
-        'EmergeOffset': str(kraid_number(arena, rf'\[KraidLintEmergence\.{emergence}\] = (-?\d+),')),
-        'InitialDelay': str(kraid_number('KraidLintInitializationDefinitions.cs', rf'\[KraidLintPart\.{part}\] = (\d+),')),
+        'Height': str(lint['height']),
+        'EmergeOffset': str(lint['emerge_offset']),
+        'InitialDelay': str(lint['initial_delay']),
         # A touch of Kraid's arm sets off the lowest.
         'FiresWhenArmTouched': truth(part == 'Bottom'),
     }
@@ -172,7 +163,7 @@ def kraid_lint(part: str) -> Rule:
 
 def kraid_nail(order: int, data: str | None) -> Rule:
     """One of Kraid's two nails: each waits one launch delay longer than the one before it."""
-    delay = kraid_number('KraidArenaDefinitions.cs', r'NailLaunchDelayUpdates = (\d+);')
+    delay = legacy.kraid_nail_launch_delay()
     properties = {'FirstLaunchDelay': str(delay * order)}
     if data:
         properties['DataFile'] = quoted(data)
