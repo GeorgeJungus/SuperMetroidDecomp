@@ -1579,8 +1579,8 @@ public partial class Room : Node2D
     /// <summary>Asks for the sounds of the blocks that have broken since last asked, and records the facts their breaking records.</summary>
     private void TakeWhatBroke()
     {
-        foreach (string sound in Terrain.TakeBreakSounds())
-            Session.Sounds.Request(sound, channel: "room");
+        foreach ((string sound, Block from) in Terrain.TakeBreakSounds())
+            Session.Sounds.Request(sound, channel: "room", from: from);
         foreach (string fact in Terrain.TakeBrokenFacts())
             Session.Progress.Record(fact);
     }

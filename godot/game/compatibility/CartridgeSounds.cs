@@ -202,14 +202,14 @@ public sealed class CartridgeSounds : ISoundFlow
     /// library will not have it heard over what it is playing; and
     /// it is counted into its library's queue for the waits play keeps, its priority tried against how many wait and
     /// one let in dropped all the same while sounds are turned away. What the count answers is what is returned. The
-    /// channel its asker named is not used: its library is its channel.
+    /// channel its asker named is not used: its library is its channel. What it is heard from goes with it as it starts.
     /// </summary>
-    public SoundAdmission Ask(string sound, string channel, SoundPriority priority)
+    public SoundAdmission Ask(string sound, string channel, SoundPriority priority, ISoundSource? from)
     {
         string library = LibraryOf(sound);
         bool turnedAway = DoorTurnsSoundsAway || DemoPlaying || PowerBombExploding;
         if (!turnedAway && _heard.Hears(sound, library))
-            _started.Add(new AcceptedSound(AsHeardHere(sound), library));
+            _started.Add(new AcceptedSound(AsHeardHere(sound), library, from));
         return _queues[library].Admit(sound, priority, turnedAway);
     }
 
@@ -217,7 +217,7 @@ public sealed class CartridgeSounds : ISoundFlow
     public void AskSilence(SoundPriority priority)
     {
         foreach (string library in Libraries)
-            Ask(library + StopsAll, library, priority);
+            Ask(library + StopsAll, library, priority, from: null);
     }
 
     /// <summary>

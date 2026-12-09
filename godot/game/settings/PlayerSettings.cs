@@ -197,6 +197,12 @@ public static class PlayerSettings
     /// <summary>How loud the sound effects play, from none to full (#3033).</summary>
     public static readonly LevelSetting SoundVolume = new("sound_volume", FullLevel, FullLevel, LevelStep);
 
+    /// <summary>
+    /// STEREO: a sound made by something in the room (an enemy, a door, a block breaking) is heard from its side of the
+    /// display, where the cartridge plays every sound from where its own data puts it. On by default.
+    /// </summary>
+    public static readonly FlagSetting Stereo = new("stereo", fallback: true);
+
     /// <summary>The time the ending takes the game to have been cleared in, in place of the time played; off for the time played.</summary>
     public static readonly MinutesSetting EndingTime = new("ending_time");
 

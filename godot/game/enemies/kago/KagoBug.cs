@@ -219,7 +219,7 @@ public partial class KagoBug : Projectile, IHasValues
             return;
         _untilSound = _untilSound.Stepped();
         if (_untilSound.IsOver && BugSound.Length > 0)
-            room.Session.Sounds.Request(BugSound, channel: "enemies");
+            room.Session.Sounds.Request(BugSound, channel: "enemies", from: this);
     }
 
     /// <summary>Launches a jump: a random height, and back toward the hive when it has strayed, else either way by chance.</summary>

@@ -200,7 +200,7 @@ public partial class Item : RoomObject, IFinishesAfterMessages
         // The game says how it is heard and how long its message holds.
         ItemAnnouncement announced = Room.Session.Definition.AnnouncesItem(Room.Session, Type);
         if (announced.Sound.Length > 0)
-            Room.Session.Sounds.Request(announced.Sound, channel: announced.SoundChannel);
+            Room.Session.Sounds.Request(announced.Sound, channel: announced.SoundChannel, from: this);
         if (Type.Message.Length > 0)
             Room.Session.RequestMessage(Type.Message, announced.Fanfare, announced.MessageHoldUpdates);
         Room.Player.OnItemCollected();

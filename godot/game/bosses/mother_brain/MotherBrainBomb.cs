@@ -152,6 +152,6 @@ public partial class MotherBrainBomb : Projectile, IHasValues
         if (ExplosionEffect.Length > 0)
             room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(ExplosionEffect)), Position, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
         if (ExplosionSound.Length > 0)
-            room.Session.Sounds.Request(ExplosionSound, priority: SoundPriority.Low);
+            room.Session.Sounds.Request(ExplosionSound, priority: SoundPriority.Low, from: this);
     }
 }

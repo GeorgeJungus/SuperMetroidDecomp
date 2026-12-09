@@ -17,7 +17,7 @@ namespace Engine.World;
 /// "picture_offset": { "x": -8, "y": -8 }
 /// </code>
 /// </remarks>
-public abstract partial class RoomObject : Node2D, IRoomEntity, IPlaced, IHasValues, IRemembered
+public abstract partial class RoomObject : Node2D, IRoomEntity, IPlaced, IHasValues, IRemembered, Core.ISoundSource
 {
     /// <inheritdoc/>
     public virtual bool MustBeRemembered => false;

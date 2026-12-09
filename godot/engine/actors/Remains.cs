@@ -22,7 +22,7 @@ namespace Engine.Actors;
 ///              { "updates": 1, "cues": ["drop"] } ] }
 /// </code>
 /// </remarks>
-public partial class Remains : Node2D, IRoomEntity
+public partial class Remains : Node2D, IRoomEntity, Core.ISoundSource
 {
     private FrameTimeline? _timeline;
     private TimelinePlayer? _player;
@@ -80,7 +80,7 @@ public partial class Remains : Node2D, IRoomEntity
         foreach (string cue in player.Step())
         {
             if (cue.StartsWith("sound:", StringComparison.Ordinal))
-                room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies");
+                room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies", from: this);
             else if (cue == "drop")
                 LeaveDrop(room);
             else if (cue.StartsWith("scatter:", StringComparison.Ordinal))

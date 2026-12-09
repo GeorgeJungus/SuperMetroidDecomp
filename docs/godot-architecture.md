@@ -335,6 +335,13 @@ it is remembered.
   once, which lasts minutes and took the most of making the assets on a handheld. A sound that shares layers with
   another is a list of its layers' files in place of its own file (`<name>.layers.json`), so a layer several sounds
   play is kept once: this game's versions of a sound for a set of music list the layers the set leaves as they were.
+- A sound may be asked for from something in the room (`ISoundSource`: an enemy, a shot, an effect, a pickup, remains,
+  a room object, a block breaking), which goes with it to the sound started and is read by nothing of play. Where the
+  game hears sounds by place (`GameDefinition.PlacesSounds`; this game's STEREO), the `AudioDirector` pans each channel
+  every update toward where its maker stands across the part of the room on the display, its edge all the way to that
+  side, following it while it stays in the room the sound was asked for in. Each channel of the players has a bus of its
+  own with a panner on it; a recording's mix pans by the same arithmetic (`StereoPan`). A sound of no one place (the
+  player's, the menus', the room's own, the music's sound effects) is heard as it is.
 - What waits to be heard is game state where the game reads it. This game's flow is the cartridge's
   (`CartridgeSounds`, in the compatibility layer): an update opens with the music's turn, the mode plays it, and it
   closes with the sounds' turns and the sound program's clock. The flow is the game's (`GameDefinition.CreateSoundFlow`); the engine has none of its own.

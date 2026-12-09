@@ -7,7 +7,8 @@ namespace Engine.Audio;
 /// <see cref="SampleRate"/>, through Godot's own playback of each sound (its decoding, its loops, its layers played
 /// together). A recording asks it for an update's worth after each update, so the sound keeps step with the pictures
 /// however fast or slow the updates run. The mix is every sound added together, each at the volume set for the music
-/// or for the sounds, as Godot's players beneath the master bus, which has nothing else on it, add them.
+/// or for the sounds and each channel's panned as it is set, as Godot's players add them, the channels through their
+/// own buses' panners (<see cref="SoundPlayers"/>) and the rest on the master bus, which has nothing else on it.
 /// </summary>
 public sealed class MixedSoundOutput : ISoundOutput
 {
@@ -15,6 +16,7 @@ public sealed class MixedSoundOutput : ISoundOutput
     public const int SampleRate = 48000;
 
     private readonly Dictionary<string, AudioStreamPlayback> _channels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, float> _pans = new(StringComparer.Ordinal);
     private AudioStreamPlayback? _music, _musicSoundEffects;
     private float _musicVolume = 1, _soundVolume = 1;
 
@@ -32,6 +34,9 @@ public sealed class MixedSoundOutput : ISoundOutput
         ArgumentNullException.ThrowIfNull(sound);
         _channels[channel] = Started(sound);
     }
+
+    /// <inheritdoc/>
+    public void SetPan(string channel, float pan) => _pans[channel] = pan;
 
     /// <inheritdoc/>
     public void StopChannels() => _channels.Clear();
@@ -56,13 +61,13 @@ public sealed class MixedSoundOutput : ISoundOutput
         sum.Clear();
         foreach (string channel in _channels.Keys.ToArray())
         {
-            if (!AddInto(_channels[channel], frames, sum, _soundVolume))
+            if (!AddInto(_channels[channel], frames, sum, _soundVolume, _pans.GetValueOrDefault(channel)))
                 _channels.Remove(channel);
         }
 
-        if (_music is not null && !AddInto(_music, frames, sum, _musicVolume))
+        if (_music is not null && !AddInto(_music, frames, sum, _musicVolume, pan: 0))
             _music = null;
-        if (_musicSoundEffects is not null && !AddInto(_musicSoundEffects, frames, sum, _soundVolume))
+        if (_musicSoundEffects is not null && !AddInto(_musicSoundEffects, frames, sum, _soundVolume, pan: 0))
             _musicSoundEffects = null;
         for (int sample = 0; sample < sum.Length; sample++)
             into[sample] = (short)Math.Clamp(Math.Round(sum[sample] * 32768f), short.MinValue, short.MaxValue);
@@ -76,14 +81,18 @@ public sealed class MixedSoundOutput : ISoundOutput
         return playback;
     }
 
-    /// <summary>Adds the next frames of <paramref name="playback"/> to <paramref name="sum"/> at <paramref name="volume"/>; false once it has ended.</summary>
-    private bool AddInto(AudioStreamPlayback playback, int frames, Span<float> sum, float volume)
+    /// <summary>
+    /// Adds the next frames of <paramref name="playback"/> to <paramref name="sum"/> at <paramref name="volume"/>, panned
+    /// by <paramref name="pan"/>; false once it has ended.
+    /// </summary>
+    private bool AddInto(AudioStreamPlayback playback, int frames, Span<float> sum, float volume, float pan)
     {
         Vector2[] mixed = playback.MixAudio(_speed, frames);
         for (int frame = 0; frame < mixed.Length; frame++)
         {
-            sum[frame * 2] += mixed[frame].X * volume;
-            sum[frame * 2 + 1] += mixed[frame].Y * volume;
+            Vector2 heard = StereoPan.Apply(mixed[frame] * volume, pan);
+            sum[frame * 2] += heard.X;
+            sum[frame * 2 + 1] += heard.Y;
         }
 
         return mixed.Length == frames && playback.IsPlaying();

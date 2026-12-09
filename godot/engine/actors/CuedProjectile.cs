@@ -135,7 +135,7 @@ public partial class CuedProjectile : Projectile, IHasValues
                 break;
             case "sound":
                 // All that follows the cue's name is the sound's, a priority it says after a colon of its own too.
-                room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies");
+                room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies", from: this);
                 break;
             default:
                 OnOwnCue(room, parts);

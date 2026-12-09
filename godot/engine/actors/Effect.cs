@@ -11,7 +11,7 @@ namespace Engine.Actors;
 /// projectile or an enemy. A cue of its timeline that is "sound:" and a sound's name asks for that sound; one that
 /// is "drift:" and two numbers, pixels across and down an update, makes that its velocity from then on.
 /// </summary>
-public partial class Effect : Node2D, IRoomEntity, Ui.IRecoloured, ILeavesInPlace
+public partial class Effect : Node2D, IRoomEntity, Ui.IRecoloured, ILeavesInPlace, Core.ISoundSource
 {
     /// <summary>
     /// What it leaves in the place it holds among the room's: one that holds the place for an enemy
@@ -200,7 +200,7 @@ public partial class Effect : Node2D, IRoomEntity, Ui.IRecoloured, ILeavesInPlac
         foreach (string cue in player.Step())
         {
             if (cue.StartsWith("sound:", StringComparison.Ordinal))
-                room.Session.Sounds.Request(cue["sound:".Length..], channel: "effects");
+                room.Session.Sounds.Request(cue["sound:".Length..], channel: "effects", from: this);
             else if (cue.StartsWith("drift:", StringComparison.Ordinal))
                 Velocity = DriftOf(cue);
         }

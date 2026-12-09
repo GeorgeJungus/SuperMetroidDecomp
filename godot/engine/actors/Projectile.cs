@@ -11,7 +11,7 @@ namespace Engine.Actors;
 /// itself. It never decides what its target does about the hit, and never knows what its target is. How it behaves is
 /// its <see cref="ProjectileSettings"/>; a projectile with behaviour no setting gives is a class on this one.
 /// </summary>
-public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured, ILeavesInPlace
+public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured, ILeavesInPlace, Core.ISoundSource
 {
     /// <summary>A projectile leaves, in the place it held among the room's, where it was and the speed it had.</summary>
     public PlaceLeftover? LeftInPlace => new PlaceLeftover(Position, Velocity);
@@ -1452,7 +1452,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         }
 
         if (_settings.EndingSound.Length > 0)
-            room.Session.Sounds.Request(_settings.EndingSound);
+            room.Session.Sounds.Request(_settings.EndingSound, from: this);
     }
 
     /// <summary>
@@ -1477,7 +1477,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
     {
         _settings.TerrainShake?.Start(room);
         if (_settings.TerrainSound.Length > 0)
-            room.Session.Sounds.Request(_settings.TerrainSound);
+            room.Session.Sounds.Request(_settings.TerrainSound, from: this);
     }
 
     /// <summary>

@@ -39,13 +39,16 @@ public sealed class SoundRequests
     /// </param>
     /// <param name="channel">The channel it sounds on.</param>
     /// <param name="priority">How readily it gives way when sounds are waiting, for a name that does not say.</param>
-    public SoundAdmission Request(string sound, string channel = "", SoundPriority priority = SoundPriority.Normal)
+    /// <param name="from">
+    /// What in the room makes it, which it is heard from; none for a sound of no one place. Nothing of play reads it.
+    /// </param>
+    public SoundAdmission Request(string sound, string channel = "", SoundPriority priority = SoundPriority.Normal, ISoundSource? from = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sound);
         int colon = sound.IndexOf(':');
         return colon < 0
-            ? Flow.Ask(sound, channel, priority)
-            : Flow.Ask(sound[..colon], channel, PriorityNamed(sound[(colon + 1)..], sound));
+            ? Flow.Ask(sound, channel, priority, from)
+            : Flow.Ask(sound[..colon], channel, PriorityNamed(sound[(colon + 1)..], sound), from);
     }
 
     /// <summary>The priority a sound's name says after its colon.</summary>

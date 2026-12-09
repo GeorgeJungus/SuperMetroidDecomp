@@ -311,6 +311,7 @@ public partial class OptionsMenuMode : GameMode
                 // The music (BGM) and the sound effects (SFX), named short to leave a slider room (#4692).
                 Level("BGM", PlayerSettings.MusicVolume),
                 Level("SFX", PlayerSettings.SoundVolume),
+                Flag("STEREO", PlayerSettings.Stereo),
             ]),
             new("LANGUAGE",
             [

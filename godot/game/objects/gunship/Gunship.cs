@@ -673,6 +673,6 @@ public partial class Gunship : RoomObject, ITriggerTarget
     private void Sound(string sound)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: "objects");
+            Room.Session.Sounds.Request(sound, channel: "objects", from: this);
     }
 }

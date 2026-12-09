@@ -91,7 +91,7 @@ public partial class SporeSpawnSpore : Projectile, IHasValues
             Leave(room);
         }
         else if (cue.StartsWith("sound:", StringComparison.Ordinal))
-            room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies");
+            room.Session.Sounds.Request(cue["sound:".Length..], channel: "enemies", from: this);
         else
             throw new InvalidOperationException($"A spore's timeline gives the cue \"{cue}\", which it does not know.");
     }

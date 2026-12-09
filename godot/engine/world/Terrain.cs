@@ -80,8 +80,8 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
     /// <summary>The block covering each tile, by row then column; null where there is none.</summary>
     private Block?[][] _blockAt = [];
 
-    /// <summary>The sounds of the blocks that have broken and not yet been asked for: one for each block, in the order they broke.</summary>
-    private readonly List<string> _breakSounds = [];
+    /// <summary>The sounds of the blocks that have broken and not yet been asked for: one for each block, with it, in the order they broke.</summary>
+    private readonly List<(string Sound, Block From)> _breakSounds = [];
     private readonly List<string> _brokenFacts = [];
 
     /// <summary>Every block, in reading order of its top-left tile.</summary>
@@ -859,7 +859,7 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
     {
         string sound = block.Type.BreakSoundFor(by);
         if (sound.Length > 0)
-            _breakSounds.Add(sound);
+            _breakSounds.Add((sound, block));
         // Its fact is recorded as it breaks only where it shows no breaking; one that does records it after the last
         // picture of that has shown.
         if (block.Type.Records.Length > 0 && block.Type.Breaking is null)
@@ -1020,10 +1020,10 @@ public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
         }
     }
 
-    /// <summary>The sounds of the blocks that broke since this was last asked: one for each block, in the order they broke.</summary>
-    public IReadOnlyList<string> TakeBreakSounds()
+    /// <summary>The sounds of the blocks that broke since this was last asked: one for each block, with it, in the order they broke.</summary>
+    public IReadOnlyList<(string Sound, Block From)> TakeBreakSounds()
     {
-        string[] sounds = [.. _breakSounds];
+        (string Sound, Block From)[] sounds = [.. _breakSounds];
         _breakSounds.Clear();
         return sounds;
     }

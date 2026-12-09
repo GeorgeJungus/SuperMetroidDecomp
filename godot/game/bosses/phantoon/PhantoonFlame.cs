@@ -245,7 +245,7 @@ public partial class PhantoonFlame : Projectile, IHasValues
 
                 // Its hang over, it is heard and takes the first step of its fall on this same update.
                 _doing = Doing.Raining;
-                room.Session.Sounds.Request(RainSound, channel: "enemies");
+                room.Session.Sounds.Request(RainSound, channel: "enemies", from: this);
                 goto case Doing.Raining;
 
             case Doing.Raining:
@@ -256,7 +256,7 @@ public partial class PhantoonFlame : Projectile, IHasValues
                 Velocity = PixelVelocity.Zero;
                 Position += PixelOffset.FromWhole(0, LandingDrop);
                 PlayTimeline(RainImpactTimeline);
-                room.Session.Sounds.Request(RainSound, channel: "enemies");
+                room.Session.Sounds.Request(RainSound, channel: "enemies", from: this);
                 break;
         }
     }

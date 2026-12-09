@@ -839,7 +839,7 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
     private void Sound(string sound)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: "objects");
+            Room.Session.Sounds.Request(sound, channel: "objects", from: this);
     }
 
     /// <summary>Turns the barrier's solid and its hurtboxes on or off together.</summary>

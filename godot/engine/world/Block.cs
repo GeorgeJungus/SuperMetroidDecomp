@@ -3,7 +3,7 @@ using Engine.Shared;
 namespace Engine.World;
 
 /// <summary>One block in a room's terrain: where it is, what type it is, and its state right now.</summary>
-public sealed class Block
+public sealed class Block : Core.ISoundSource
 {
     internal Block(BlockType type, PixelRect rect)
     {
@@ -17,6 +17,9 @@ public sealed class Block
 
     /// <summary>The pixels the block covers, in the room.</summary>
     public PixelRect Rect { get; }
+
+    /// <summary>A block's sound, as it breaks, is heard from its middle.</summary>
+    PixelPosition Core.ISoundSource.Position => PixelPosition.FromWhole(Rect.Left + Rect.Width / 2, Rect.Top + Rect.Height / 2);
 
     /// <summary>Whether the block is broken: gone until it regrows or its room is set up again.</summary>
     public bool Broken { get; private set; }

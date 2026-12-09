@@ -111,6 +111,38 @@ public sealed class MixedSoundOutputChecks
     }
 
     [Check]
+    public void AChannelPannedIsMixedAsGodotsPannerPansIt()
+    {
+        using var assets = new TempAssets().WithBytes("sounds/hum.ogg", LayeredSoundChecks.Fixture("tone-loops-from-40.ogg"));
+        short[] Mixed(float? pan)
+        {
+            var output = new MixedSoundOutput();
+            if (pan is { } set)
+                output.SetPan("player", set);
+            output.Play("player", assets.Library.LoadSound("sounds/hum.ogg"));
+            var mix = new short[200];
+            output.Mix(100, mix);
+            return mix;
+        }
+
+        short[] plain = Mixed(null);
+        short[] right = Mixed(1);
+        short[] left = Mixed(-1);
+        Expect.True(plain.Any(sample => sample != 0));
+        Expect.True(Mixed(0).SequenceEqual(plain), "a channel at the middle is mixed as it is");
+
+        // All the way to one side, that side has both halves of the sound and the other none.
+        for (int frame = 0; frame < 100; frame++)
+        {
+            int both = plain[frame * 2] + plain[frame * 2 + 1];
+            Expect.Equal((short)0, right[frame * 2]);
+            Expect.True(Math.Abs(both - right[frame * 2 + 1]) <= 1, $"frame {frame} right holds the whole sound");
+            Expect.Equal((short)0, left[frame * 2 + 1]);
+            Expect.True(Math.Abs(both - left[frame * 2]) <= 1, $"frame {frame} left holds the whole sound");
+        }
+    }
+
+    [Check]
     public void AMixOfTheWrongLengthIsAnError()
     {
         var output = new MixedSoundOutput();

@@ -465,7 +465,7 @@ public partial class MotherBrain
         {
             _beamSounding = true;
             if (RainbowBeamSound.Length > 0)
-                Room.Session.Sounds.Request(RainbowBeamSound, channel: "beam");
+                Room.Session.Sounds.Request(RainbowBeamSound, channel: "beam", from: this);
         }
 
         _rainbowColours = true;
@@ -489,7 +489,7 @@ public partial class MotherBrain
     {
         _beamSounding = false;
         if (RainbowBeamStopSound.Length > 0)
-            Room.Session.Sounds.Request(RainbowBeamStopSound, channel: "beam");
+            Room.Session.Sounds.Request(RainbowBeamStopSound, channel: "beam", from: this);
     }
 
     /// <summary>The blasts of the beam stay on Samus as she is thrown about.</summary>
@@ -743,7 +743,7 @@ public partial class MotherBrain
         (LateStage, _drain) = (Late.Drained, Drain.TakenAback);
         _beamSounding = true;
         if (RainbowBeamSound.Length > 0)
-            Room.Session.Sounds.Request(RainbowBeamSound, channel: "beam");
+            Room.Session.Sounds.Request(RainbowBeamSound, channel: "beam", from: this);
     }
 
     /// <summary>The Metroid, hurt, has let go of Samus: she backs off for her last volley at it.</summary>

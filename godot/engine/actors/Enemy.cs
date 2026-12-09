@@ -35,7 +35,7 @@ namespace Engine.Actors;
 /// "death" names the timeline its death plays, which its <see cref="Remains"/> play out before its drop appears;
 /// "by_kind" names another for a death by a hit carrying a kind, the first listed that the hit carries.
 /// </remarks>
-public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, IHasValues, Movement.IMoves
+public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, IHasValues, Movement.IMoves, ISoundSource
 {
     /// <inheritdoc/>
     Collider Movement.IMoves.MovingBody => RequireBody();
@@ -701,7 +701,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
 
         // With no place free in the room the shot is not fired: what is returned is in no room, and is done with.
         if (Room.Spawn(projectile) && type.Sound.Length > 0)
-            Room.Session.Sounds.Request(type.Sound, channel: "enemies");
+            Room.Session.Sounds.Request(type.Sound, channel: "enemies", from: this);
         return projectile;
     }
 
@@ -709,7 +709,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     protected void Sound(string sound, SoundPriority priority = SoundPriority.Normal)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: "enemies", priority: priority);
+            Room.Session.Sounds.Request(sound, channel: "enemies", priority: priority, from: this);
     }
 
     /// <inheritdoc/>

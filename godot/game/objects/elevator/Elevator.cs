@@ -234,6 +234,6 @@ public partial class Elevator : RoomObject
     private void Sound(string sound, string channel)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: channel);
+            Room.Session.Sounds.Request(sound, channel: channel, from: this);
     }
 }

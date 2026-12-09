@@ -75,7 +75,7 @@ public abstract partial class Creature : RoomObject, IMoves
     protected void Sound(string sound)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: "objects");
+            Room.Session.Sounds.Request(sound, channel: "objects", from: this);
     }
 
     /// <summary>Moves it across by <paramref name="distance"/> and returns whether something stopped it.</summary>

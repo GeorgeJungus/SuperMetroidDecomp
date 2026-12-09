@@ -357,7 +357,7 @@ public partial class MotherBrainBaby : Enemy
                 PlaceAt(samus.Position + shake + OnSamus);
                 Inventory inventory = samus.Inventory;
                 if (inventory.Amount(Inventory.Energy) >= 81 && Room.Session.EnemyPasses % 8 == 0 && HealSound.Length > 0)
-                    Room.Session.Sounds.Request(HealSound, channel: "pickups", priority: SoundPriority.Low);
+                    Room.Session.Sounds.Request(HealSound, channel: "pickups", priority: SoundPriority.Low, from: this);
                 inventory.Add(Inventory.Energy, 1);
                 if (!inventory.IsFull(Inventory.Energy))
                     return false;

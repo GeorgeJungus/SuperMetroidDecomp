@@ -86,6 +86,9 @@ public partial class SuperMetroid : GameDefinition
         return (Data.Music.HeardAsSounds.Contains(session.Sounds.Music) ? sounds : Settings.PlayerSettings.MusicVolume.Share(session.Settings), sounds);
     }
 
+    /// <summary>Sounds are heard from where their makers stand as the player's STEREO has it (<see cref="Settings.PlayerSettings.Stereo"/>).</summary>
+    public override bool PlacesSounds(GameSession session) => Settings.PlayerSettings.Stereo.In(session.Settings);
+
     /// <summary>
     /// The window is as the player's ASPECT RATIO, RESOLUTION and FULL SCREEN have it (#4446); filling the screen, it is
     /// as large as the screen it is on, in the shape ASPECT RATIO names (<see cref="Settings.PlayerSettings.FullScreenSize"/>).

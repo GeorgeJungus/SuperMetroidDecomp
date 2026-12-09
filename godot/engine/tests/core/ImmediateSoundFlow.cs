@@ -29,9 +29,9 @@ public sealed class ImmediateSoundFlow : ISoundFlow
     public bool HasWaitingMusic => _music.Count > 0;
 
     /// <inheritdoc/>
-    public SoundAdmission Ask(string sound, string channel, SoundPriority priority)
+    public SoundAdmission Ask(string sound, string channel, SoundPriority priority, ISoundSource? from)
     {
-        _started.Add(new AcceptedSound(sound, channel));
+        _started.Add(new AcceptedSound(sound, channel, from));
         return new SoundAdmission(true, 0);
     }
 

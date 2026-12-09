@@ -9,7 +9,7 @@ namespace Engine.Actors;
 /// A temporary drop lying in a room. It gives itself to the player when they touch it, and is gone when its time runs
 /// out; taken or run out, the place it held is held a pause longer (<see cref="Room.HoldPlaceOf"/>). It records nothing in progress; a permanent upgrade is an item, not a pickup.
 /// </summary>
-public partial class Pickup : Node2D, IRoomEntity
+public partial class Pickup : Node2D, IRoomEntity, Core.ISoundSource
 {
     private PickupType? _type;
     private Room? _room;
@@ -114,7 +114,7 @@ public partial class Pickup : Node2D, IRoomEntity
             return;
         Type.GiveTo(room.Player.Inventory);
         if (Type.Sound.Length > 0)
-            room.Session.Sounds.Request(Type.Sound, channel: "pickups");
+            room.Session.Sounds.Request(Type.Sound, channel: "pickups", from: this);
         room.HoldPlaceOf(this, Position);
     }
 

@@ -167,6 +167,12 @@ public abstract partial class GameDefinition : Resource
     public abstract (float Music, float Sounds) Volumes(GameSession session);
 
     /// <summary>
+    /// Whether a sound made by something in the room is heard from its side of the display (<see cref="Audio.AudioDirector"/>),
+    /// or every sound as it is: asked each update.
+    /// </summary>
+    public abstract bool PlacesSounds(GameSession session);
+
+    /// <summary>
     /// The window the game is shown in on a computer: its size, and whether it fills the screen in place of it, the
     /// picture then the one a window of that size shows, at the largest whole scale the screen holds it. Asked
     /// each update by the game's own start alone (<see cref="GameLoop"/>), which sets the window as it changes; a

@@ -123,7 +123,7 @@ public partial class CeresElevatorDoor : RoomObject
                 if (effect.Length > 0)
                     Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
                 if (ExplosionSound.Length > 0)
-                    Room.Session.Sounds.Request(ExplosionSound, channel: "objects");
+                    Room.Session.Sounds.Request(ExplosionSound, channel: "objects", from: this);
                 break;
 
             case Phase.Destroyed:

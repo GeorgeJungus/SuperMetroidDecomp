@@ -29,7 +29,8 @@ public interface ISoundFlow
     /// <param name="sound">The sound, by name.</param>
     /// <param name="channel">The channel the asker would have it sound on.</param>
     /// <param name="priority">How readily it gives way.</param>
-    SoundAdmission Ask(string sound, string channel, SoundPriority priority);
+    /// <param name="from">What it is heard from, carried to the sound started (<see cref="AcceptedSound.From"/>) and read by nothing else.</param>
+    SoundAdmission Ask(string sound, string channel, SoundPriority priority, ISoundSource? from);
 
     /// <summary>Asks for every sound to stop, with the priority of a sound asked for.</summary>
     void AskSilence(SoundPriority priority);
